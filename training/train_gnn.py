@@ -41,10 +41,10 @@ def fine_tune_gnn(
 
         x_dict = {k: v.to(device) for k, v in kg_data.x_dict.items()}
         edge_dict = {k: v.to(device) for k, v in kg_data.edge_index_dict.items()}
-        embeddings = model(x_dict, edge_dict)
 
         random.shuffle(synthetic_patients)
         for batch_start in range(0, len(synthetic_patients), batch_size):
+            embeddings = model(x_dict, edge_dict)
             batch = synthetic_patients[batch_start : batch_start + batch_size]
 
             anchors = []

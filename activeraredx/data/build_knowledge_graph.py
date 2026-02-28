@@ -68,8 +68,11 @@ class KnowledgeGraphBuilder:
         d = self.embedding_dim
         data["phenotype"].x = torch.randn(n_phenotypes, d)
         data["disease"].x = torch.randn(n_diseases, d)
-        if n_genes > 0:
-            data["gene"].x = torch.randn(n_genes, d)
+        data["gene"].x = torch.randn(n_genes, d) if n_genes > 0 else torch.zeros(0, d)
+
+        data["phenotype"].num_nodes = n_phenotypes
+        data["disease"].num_nodes = n_diseases
+        data["gene"].num_nodes = n_genes
 
         data["phenotype"].node_ids = phenotype_ids
         data["disease"].node_ids = disease_ids

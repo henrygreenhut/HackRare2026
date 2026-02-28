@@ -57,8 +57,8 @@ def train_pipeline(args):
     )
     kg_data = kg_builder.build()
 
-    n_nodes = sum(store.num_nodes for store in kg_data.node_stores)
-    n_edges = sum(store.num_edges for store in kg_data.edge_stores)
+    n_nodes = sum(store.num_nodes or 0 for store in kg_data.node_stores)
+    n_edges = sum(store.num_edges or 0 for store in kg_data.edge_stores)
     print(f"KG: {n_nodes} nodes, {n_edges} edges")
 
     gnn = KnowledgeGraphGNN(
