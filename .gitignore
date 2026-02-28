@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Data (large files)
+data/phenotype.hpoa
+data/hp.obo
+data/en_product4.xml
+data/en_product1.xml
+data/genemap2.txt
+data/genes_to_phenotypes.txt
+data/rarebench/
+data/shepherd/
+
+# Model checkpoints
+checkpoints/
+*.pt
+*.pkl
+*.pth
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Evaluation results (regenerable)
+evaluation/results/*.json
+evaluation/results/*.png
+evaluation/results/*.csv
