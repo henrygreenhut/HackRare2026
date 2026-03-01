@@ -6,9 +6,12 @@ From Section 22.2 of the spec.
 """
 
 import argparse
+import asyncio
 import json
 import numpy as np
 from pathlib import Path
+
+from activeraredx.pipeline import ActiveRareDxPipeline
 
 
 ABLATION_CONFIGS = [
@@ -63,6 +66,44 @@ ABLATION_CONFIGS = [
 ]
 
 
+async def evaluate_trajectory(
+    pipeline: ActiveRareDxPipeline,
+    test_cases: list,
+    n_steps: int = 5,
+) -> dict:
+    """
+    Evaluate using simulate_acquisition_trajectory to compute the
+    'steps to diagnosis' metric for a set of test cases.
+    """
+    all_steps_to_resolve = []
+    all_final_set_sizes = []
+
+    for case in test_cases:
+        patient = {
+            "patient_id": case.get("id", "eval"),
+            "observed_phenotypes": case["hpo_terms"][:2],
+            "negated_phenotypes": [],
+        }
+        trajectory = await pipeline.simulate_acquisition_trajectory(patient, n_steps=n_steps)
+
+        resolved = any(t["prediction_set_size"] == 1 for t in trajectory)
+        if resolved:
+            resolve_step = next(
+                t["step"] for t in trajectory if t["prediction_set_size"] == 1
+            )
+            all_steps_to_resolve.append(resolve_step)
+
+        if trajectory:
+            all_final_set_sizes.append(trajectory[-1]["prediction_set_size"])
+
+    return {
+        "mean_steps_to_resolve": float(np.mean(all_steps_to_resolve)) if all_steps_to_resolve else None,
+        "fraction_resolved": len(all_steps_to_resolve) / max(len(test_cases), 1),
+        "mean_final_set_size": float(np.mean(all_final_set_sizes)) if all_final_set_sizes else None,
+        "n_cases": len(test_cases),
+    }
+
+
 def run_ablation(test_cases: list, checkpoint_dir: str, data_dir: str):
     """Run ablation study across all configurations."""
     results = []
@@ -71,11 +112,24 @@ def run_ablation(test_cases: list, checkpoint_dir: str, data_dir: str):
         print(f"\n--- {config['name']} ---")
         print(f"  {config['description']}")
 
+        pipeline = ActiveRareDxPipeline(
+            checkpoint_dir=checkpoint_dir,
+            data_dir=data_dir,
+            ig_alpha=config["ig_alpha"],
+        )
+
+        trajectory_metrics = asyncio.run(
+            evaluate_trajectory(pipeline, test_cases, n_steps=5)
+        )
+
         result = {
             "name": config["name"],
             "description": config["description"],
             "config": config,
+            "trajectory_metrics": trajectory_metrics,
         }
+        print(f"  Steps to resolve: {trajectory_metrics.get('mean_steps_to_resolve', 'N/A')}")
+        print(f"  Fraction resolved: {trajectory_metrics.get('fraction_resolved', 'N/A')}")
         results.append(result)
 
     return results

@@ -103,6 +103,11 @@ if analyze_button:
             st.error(f"Analysis failed: {e}")
             st.stop()
 
+    st.session_state["last_result"] = result
+    st.session_state["current_observed"] = observed
+    st.session_state["current_negated"] = negated
+    st.session_state["patient_id"] = patient_id
+
     # ---- Results ----
     tab_steps, tab_equity, tab_wwcmm, tab_model, tab_raw = st.tabs(
         ["Next Steps", "Equity & Coverage", "What Would Change My Mind", "Model Info", "Raw JSON"]
@@ -124,6 +129,74 @@ if analyze_button:
 
         st.subheader("Next Best Steps")
         render_step_list(result.get("next_best_steps", []))
+
+        # Closed-loop acquisition step
+        next_steps = result.get("next_best_steps", [])
+        if next_steps:
+            st.divider()
+            st.subheader("Acquire Next Phenotype")
+            step_options = [
+                f"{s['hpo_id']} — {s.get('hpo_name', '')} (IG: {s['ig_combined']:.4f})"
+                for s in next_steps
+            ]
+            selected_step = st.selectbox(
+                "Select phenotype to acquire", step_options, key="step_select"
+            )
+            selected_hpo = next_steps[step_options.index(selected_step)]["hpo_id"]
+
+            col_present, col_absent = st.columns(2)
+            with col_present:
+                step_present = st.button(
+                    "Present", key="step_present", use_container_width=True
+                )
+            with col_absent:
+                step_absent = st.button(
+                    "Absent", key="step_absent", use_container_width=True
+                )
+
+            if step_present or step_absent:
+                phenotype_present = step_present
+                step_body = {
+                    "patient_id": st.session_state.get("patient_id", "unknown"),
+                    "observed_phenotypes": st.session_state.get("current_observed", []),
+                    "negated_phenotypes": st.session_state.get("current_negated", []),
+                    "new_phenotype_hpo_id": selected_hpo,
+                    "new_phenotype_present": phenotype_present,
+                }
+                with st.spinner("Re-analyzing with new phenotype..."):
+                    try:
+                        step_resp = httpx.post(
+                            f"{API_URL}/api/step",
+                            json=step_body,
+                            timeout=60.0,
+                        )
+                        step_resp.raise_for_status()
+                        step_result = step_resp.json()
+                        st.session_state["last_result"] = step_result
+
+                        new_obs = list(st.session_state.get("current_observed", []))
+                        new_neg = list(st.session_state.get("current_negated", []))
+                        if phenotype_present:
+                            if selected_hpo not in new_obs:
+                                new_obs.append(selected_hpo)
+                        else:
+                            if selected_hpo not in new_neg:
+                                new_neg.append(selected_hpo)
+                        st.session_state["current_observed"] = new_obs
+                        st.session_state["current_negated"] = new_neg
+
+                        meta = step_result.get("step_metadata", {})
+                        st.success(
+                            f"Updated: {selected_hpo} "
+                            f"({'present' if phenotype_present else 'absent'}). "
+                            f"Now {meta.get('total_observed', '?')} observed, "
+                            f"{meta.get('total_negated', '?')} negated."
+                        )
+                        st.rerun()
+                    except httpx.ConnectError:
+                        st.error("Cannot connect to API server.")
+                    except Exception as e:
+                        st.error(f"Step failed: {e}")
 
     with tab_equity:
         from ui.components.equity_dashboard import (

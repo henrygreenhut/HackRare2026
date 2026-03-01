@@ -1,11 +1,15 @@
 """
 DeepRare Mock Interface.
 
-Simulates DeepRare's diagnostic output using Jaccard similarity on
-the HPOA database. Primary path for development and hackathon demo.
+Simulates DeepRare's diagnostic output. Two implementations:
+- DeepRareMock: Jaccard similarity on HPOA (always available)
+- DeepRareRealisticMock: GNN cosine similarity (requires trained embeddings)
 """
 
 import json
+import numpy as np
+import torch
+import torch.nn.functional as F
 from typing import List, Dict, Optional, Set
 from pathlib import Path
 
@@ -118,5 +122,78 @@ class DeepRareMock:
                 for i in range(5)
             ],
             "source": "mock_fallback",
+            "n_input_phenotypes": len(observed_phenotypes),
+        }
+
+
+class DeepRareRealisticMock:
+    """
+    Neural mock that produces DeepRare-shaped output using GNN embeddings.
+
+    Uses cosine similarity between the mean-pooled patient phenotype
+    embeddings and all disease node embeddings from the trained GNN.
+    This operates in the same representation space as the VAE, making
+    the mock architecturally consistent with what a neural ranker
+    would produce.
+    """
+
+    def __init__(
+        self,
+        disease_embeddings: torch.Tensor,
+        phenotype_embeddings: torch.Tensor,
+        disease_ids: List[str],
+        phenotype_to_idx: Dict[str, int],
+        temperature: float = 5.0,
+    ):
+        self.disease_embeddings = F.normalize(disease_embeddings.float(), dim=-1)
+        self.phenotype_embeddings = phenotype_embeddings
+        self.disease_ids = disease_ids
+        self.phenotype_to_idx = phenotype_to_idx
+        self.temperature = temperature
+
+    async def diagnose(
+        self,
+        observed_phenotypes: List[str],
+        top_k: int = 10,
+    ) -> Dict:
+        """Generate a differential via cosine similarity in GNN embedding space."""
+        obs_indices = [
+            self.phenotype_to_idx[p]
+            for p in observed_phenotypes
+            if p in self.phenotype_to_idx
+        ]
+
+        if not obs_indices:
+            return {
+                "differential": [],
+                "source": "mock_gnn_cosine",
+                "n_input_phenotypes": len(observed_phenotypes),
+            }
+
+        patient_emb = self.phenotype_embeddings[obs_indices].mean(dim=0)
+        patient_norm = F.normalize(patient_emb.unsqueeze(0).float(), dim=-1)
+
+        sims = (patient_norm @ self.disease_embeddings.T).squeeze(0)
+        scores = torch.softmax(sims * self.temperature, dim=0).cpu().numpy()
+
+        top_indices = np.argsort(-scores)[:top_k]
+        differential = [
+            {
+                "disease_id": self.disease_ids[i],
+                "disease_name": self.disease_ids[i],
+                "confidence": float(scores[i]),
+                "rank": rank + 1,
+            }
+            for rank, i in enumerate(top_indices)
+        ]
+
+        total_conf = sum(d["confidence"] for d in differential)
+        if total_conf > 0:
+            for d in differential:
+                d["confidence"] /= total_conf
+
+        return {
+            "differential": differential,
+            "source": "mock_gnn_cosine",
             "n_input_phenotypes": len(observed_phenotypes),
         }

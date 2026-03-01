@@ -38,7 +38,7 @@ class TestPipelineSmoke:
         from activeraredx.config import ActiveRareDxConfig
 
         config = ActiveRareDxConfig()
-        assert config.model.gnn_out_channels == 64
+        assert config.model.gnn_out_channels == 512
         assert config.model.vae_latent_dim == 32
         assert config.model.conformal_alpha == 0.10
         assert config.training.batch_size == 256

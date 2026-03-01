@@ -30,6 +30,7 @@ class PatientDataset(Dataset):
         self.phenotype_embeddings = phenotype_embeddings
         self.phenotype_to_idx = phenotype_to_idx
         self.disease_to_idx = disease_to_idx
+        self._n_phenotypes = len(phenotype_to_idx)
 
     def __len__(self):
         return len(self.patients)
@@ -45,10 +46,16 @@ class PatientDataset(Dataset):
         if not obs_indices:
             obs_indices = [0]
 
+        true_vec = torch.zeros(self._n_phenotypes)
+        for p in patient["true_phenotypes"]:
+            idx = self.phenotype_to_idx.get(p)
+            if idx is not None:
+                true_vec[idx] = 1.0
+
         return {
             "phenotype_embeddings": self.phenotype_embeddings[obs_indices],
             "phenotype_values": torch.ones(len(obs_indices), 1),
-            "true_vector": torch.tensor(patient["true_vector"], dtype=torch.float32),
+            "true_vector": true_vec,
             "disease_index": self.disease_to_idx.get(patient["disease_id"], 0),
             "n_observed": len(obs_indices),
         }

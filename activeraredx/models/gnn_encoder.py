@@ -1,93 +1,127 @@
 """
-Knowledge Graph GNN Encoder (SHEPHERD-based).
+Knowledge Graph GNN Encoder (SHEPHERD-compatible).
 
-Heterogeneous GraphSAGE encoder for the HPO/disease/gene knowledge graph.
-Based on SHEPHERD (Alsentzer et al., npj Digital Medicine 2025).
+Homogeneous GATv2Conv encoder matching SHEPHERD's pretrained architecture
+(Alsentzer et al., npj Digital Medicine 2025) for direct weight loading
+and fine-tuning on the HPO/disease/gene knowledge graph.
 """
 
 import torch
 import torch.nn as nn
-from torch_geometric.nn import HeteroConv, SAGEConv
+import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint as grad_checkpoint
+from torch_geometric.nn import GATv2Conv, BatchNorm, LayerNorm
 
 
 class KnowledgeGraphGNN(nn.Module):
     """
-    Heterogeneous GraphSAGE encoder for the HPO/disease/gene knowledge graph.
+    Homogeneous GATv2Conv encoder matching SHEPHERD's NodeEmbeder.
 
-    Uses 3 GraphSAGE layers with mean aggregation, separate weight matrices
-    per edge type, ReLU + dropout between layers, and outputs d-dimensional
-    embeddings per node.
-
-    GraphSAGE is chosen over GAT/GCN because it is inductive (can embed new
-    nodes without retraining) and scales to 100K+ nodes with neighborhood
-    sampling. SHEPHERD validated this choice on exactly our graph structure.
+    Architecture: nn.Embedding -> 3x GATv2Conv with batch_layer normalization.
+    Operates on a homogeneous graph where phenotype, disease, and gene nodes
+    share a single node space with index ranges tracked externally.
     """
-
-    DEFAULT_EDGE_TYPES = [
-        ("phenotype", "is_a", "phenotype"),
-        ("phenotype", "rev_is_a", "phenotype"),
-        ("phenotype", "associated_with", "disease"),
-        ("disease", "rev_associated_with", "phenotype"),
-        ("gene", "causes", "disease"),
-        ("disease", "rev_causes", "gene"),
-        ("gene", "associated_with", "phenotype"),
-        ("phenotype", "rev_associated_with", "gene"),
-    ]
 
     def __init__(
         self,
-        in_channels: int = 64,
-        hidden_channels: int = 128,
-        out_channels: int = 64,
-        num_layers: int = 3,
-        dropout: float = 0.2,
-        edge_types: list = None,
+        num_nodes: int,
+        nfeat: int = 256,
+        hidden: int = 64,
+        output: int = 256,
+        n_heads: int = 2,
+        dropout: float = 0.3,
+        n_layers: int = 3,
+        use_gradient_checkpointing: bool = False,
     ):
         super().__init__()
-        self.num_layers = num_layers
+        self.nfeat = nfeat
+        self.hidden = hidden
+        self.output = output
+        self.n_heads = n_heads
+        self.n_layers = n_layers
         self.dropout = dropout
+        self.out_channels = output * n_heads
+        self.use_gradient_checkpointing = use_gradient_checkpointing
 
-        if edge_types is None:
-            edge_types = self.DEFAULT_EDGE_TYPES
+        nhid1 = hidden * 2
+        nhid2 = hidden
+
+        self.node_emb = nn.Embedding(num_nodes, nfeat)
 
         self.convs = nn.ModuleList()
-        for i in range(num_layers):
-            in_ch = in_channels if i == 0 else hidden_channels
-            out_ch = hidden_channels if i < num_layers - 1 else out_channels
-            conv_dict = {}
-            for edge_type in edge_types:
-                conv_dict[edge_type] = SAGEConv(in_ch, out_ch)
-            self.convs.append(HeteroConv(conv_dict, aggr="mean"))
+        self.convs.append(GATv2Conv(nfeat, nhid1, n_heads))
+        if n_layers == 3:
+            self.convs.append(GATv2Conv(nhid1 * n_heads, nhid2, n_heads))
+            self.convs.append(GATv2Conv(nhid2 * n_heads, output, n_heads))
+        else:
+            self.convs.append(GATv2Conv(nhid1 * n_heads, output, n_heads))
 
-        self.norms = nn.ModuleDict()
-        for node_type in ["phenotype", "disease", "gene"]:
-            self.norms[node_type] = nn.ModuleList([
-                nn.LayerNorm(hidden_channels if i < num_layers - 1 else out_channels)
-                for i in range(num_layers)
-            ])
+        self.batch_norms = nn.ModuleList()
+        self.layer_norms = nn.ModuleList()
+        self.batch_norms.append(BatchNorm(nhid1 * n_heads))
+        self.layer_norms.append(LayerNorm(nhid1 * n_heads))
+        if n_layers == 3:
+            self.batch_norms.append(BatchNorm(nhid2 * n_heads))
+            self.layer_norms.append(LayerNorm(nhid2 * n_heads))
 
-        self.drop = nn.Dropout(dropout)
+    def _conv_block(self, i: int, x: torch.Tensor, edge_index: torch.Tensor) -> torch.Tensor:
+        """Single conv + norm block, factored out for gradient checkpointing."""
+        x = self.convs[i](x, edge_index)
+        if i < self.n_layers - 1:
+            x = self.layer_norms[i](x)
+            x = F.leaky_relu(x)
+            x = self.batch_norms[i](x)
+            x = F.dropout(x, p=self.dropout, training=self.training)
+        return x
 
-    def forward(self, x_dict: dict, edge_index_dict: dict) -> dict:
+    def forward(self, edge_index: torch.Tensor, n_ids: torch.Tensor = None) -> torch.Tensor:
         """
-        Forward pass through all GNN layers.
+        Full-batch forward pass.
+
+        Uses gradient checkpointing when enabled to reduce peak GPU memory
+        by recomputing layer intermediates during backward instead of caching.
 
         Args:
-            x_dict: {node_type: tensor (n_nodes, in_channels)}
-            edge_index_dict: {edge_type_tuple: tensor (2, n_edges)}
+            edge_index: (2, E) homogeneous edge index
+            n_ids: optional node IDs for mini-batch; if None, embeds all nodes
 
         Returns:
-            {node_type: tensor (n_nodes, out_channels)}
+            (num_nodes, output * n_heads) node embeddings
         """
-        for i, conv in enumerate(self.convs):
-            x_dict = conv(x_dict, edge_index_dict)
-            for node_type in x_dict:
-                if node_type in self.norms:
-                    x_dict[node_type] = self.norms[node_type][i](x_dict[node_type])
-                if i < self.num_layers - 1:
-                    x_dict[node_type] = torch.relu(x_dict[node_type])
-                    x_dict[node_type] = self.drop(x_dict[node_type])
-        return x_dict
+        if n_ids is None:
+            n_ids = torch.arange(self.node_emb.weight.shape[0], device=edge_index.device)
+
+        x = self.node_emb(n_ids)
+
+        for i in range(len(self.convs)):
+            if self.use_gradient_checkpointing and self.training:
+                x = grad_checkpoint(
+                    self._conv_block, i, x, edge_index, use_reentrant=False
+                )
+            else:
+                x = self._conv_block(i, x, edge_index)
+
+        return x
+
+    @staticmethod
+    def get_typed_embeddings(
+        all_embeddings: torch.Tensor,
+        node_type_ranges: dict,
+    ) -> dict:
+        """
+        Split flat embedding tensor into per-type embeddings.
+
+        Args:
+            all_embeddings: (total_nodes, d)
+            node_type_ranges: {"phenotype": (0, N_p), "disease": (N_p, N_p+N_d), ...}
+
+        Returns:
+            {"phenotype": (N_p, d), "disease": (N_d, d), ...}
+        """
+        result = {}
+        for node_type, (start, end) in node_type_ranges.items():
+            result[node_type] = all_embeddings[start:end]
+        return result
 
     def encode_patient(
         self,
@@ -107,7 +141,8 @@ class KnowledgeGraphGNN(nn.Module):
             patient_embedding: (d,) vector
         """
         if not observed_phenotype_indices:
-            return torch.zeros(phenotype_embeddings.shape[1])
+            return torch.zeros(phenotype_embeddings.shape[1],
+                               device=phenotype_embeddings.device)
 
         obs_embeds = phenotype_embeddings[observed_phenotype_indices]
 

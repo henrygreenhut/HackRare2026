@@ -35,13 +35,11 @@ class KnowledgeGraphBuilder:
         hpoa_path: str,
         genemap_path: str = "",
         gene_pheno_path: str = "",
-        embedding_dim: int = 64,
     ):
         self.hpo_graph = obonet.read_obo(hpo_obo_path)
         self.hpoa = self._load_hpoa(hpoa_path)
         self.genemap = self._load_genemap(genemap_path) if genemap_path else pd.DataFrame()
         self.gene_pheno_path = gene_pheno_path
-        self.embedding_dim = embedding_dim
 
         self.phenotype_to_idx: Dict[str, int] = {}
         self.disease_to_idx: Dict[str, int] = {}
@@ -65,11 +63,6 @@ class KnowledgeGraphBuilder:
         n_diseases = len(disease_ids)
         n_genes = len(gene_ids)
 
-        d = self.embedding_dim
-        data["phenotype"].x = torch.randn(n_phenotypes, d)
-        data["disease"].x = torch.randn(n_diseases, d)
-        data["gene"].x = torch.randn(n_genes, d) if n_genes > 0 else torch.zeros(0, d)
-
         data["phenotype"].num_nodes = n_phenotypes
         data["disease"].num_nodes = n_diseases
         data["gene"].num_nodes = n_genes
@@ -77,6 +70,13 @@ class KnowledgeGraphBuilder:
         data["phenotype"].node_ids = phenotype_ids
         data["disease"].node_ids = disease_ids
         data["gene"].node_ids = gene_ids
+
+        self.node_type_ranges = {
+            "phenotype": (0, n_phenotypes),
+            "disease": (n_phenotypes, n_phenotypes + n_diseases),
+            "gene": (n_phenotypes + n_diseases, n_phenotypes + n_diseases + n_genes),
+        }
+        self.total_nodes = n_phenotypes + n_diseases + n_genes
 
         # HPO ontology edges: phenotype -[is_a]-> phenotype
         is_a_src, is_a_dst = [], []
@@ -184,6 +184,47 @@ class KnowledgeGraphBuilder:
             return df
         except Exception:
             return pd.DataFrame(columns=["gene_symbol"])
+
+    def to_homogeneous(self, hetero_data: HeteroData = None):
+        """
+        Convert the HeteroData graph to a homogeneous edge_index.
+
+        Node ordering: [phenotype_0..N_p, disease_0..N_d, gene_0..N_g]
+        Edge indices are remapped to the unified node space.
+
+        Returns:
+            edge_index: (2, E) tensor in the unified node space
+            node_type_ranges: {"phenotype": (0, N_p), "disease": (N_p, N_p+N_d), ...}
+            total_nodes: int
+        """
+        if hetero_data is None:
+            hetero_data = self.build()
+
+        offsets = {
+            "phenotype": self.node_type_ranges["phenotype"][0],
+            "disease": self.node_type_ranges["disease"][0],
+            "gene": self.node_type_ranges["gene"][0],
+        }
+
+        all_src, all_dst = [], []
+        for edge_type in hetero_data.edge_types:
+            src_type, _, dst_type = edge_type
+            store = hetero_data[edge_type]
+            if not hasattr(store, "edge_index") or store.edge_index is None:
+                continue
+            ei = store.edge_index
+            all_src.append(ei[0] + offsets[src_type])
+            all_dst.append(ei[1] + offsets[dst_type])
+
+        if all_src:
+            edge_index = torch.stack([
+                torch.cat(all_src),
+                torch.cat(all_dst),
+            ])
+        else:
+            edge_index = torch.zeros(2, 0, dtype=torch.long)
+
+        return edge_index, self.node_type_ranges, self.total_nodes
 
     def get_disease_phenotype_map(self) -> Dict[str, Dict[str, float]]:
         """Build {disease_id: {hpo_id: frequency}} map."""

@@ -8,17 +8,20 @@ from pathlib import Path
 
 @dataclass
 class ModelConfig:
-    gnn_in_channels: int = 64
-    gnn_hidden_channels: int = 128
-    gnn_out_channels: int = 64
+    gnn_nfeat: int = 256
+    gnn_hidden: int = 64
+    gnn_output: int = 256
+    gnn_n_heads: int = 2
     gnn_num_layers: int = 3
-    gnn_dropout: float = 0.2
+    gnn_dropout: float = 0.3
+    gnn_out_channels: int = 512  # output * n_heads
 
     vae_latent_dim: int = 32
     vae_encoder_hidden: int = 128
     vae_decoder_hidden: int = 256
     vae_beta: float = 1.0
     vae_disease_weight: float = 5.0
+    vae_temperature: float = 1.0  # post-hoc temperature scaling; >1 softens predictions
 
     ig_alpha: float = 0.6
     ig_n_mc_samples: int = 50
@@ -29,6 +32,10 @@ class ModelConfig:
     conformal_k_reg: int = 5
 
     re_n_mc_samples: int = 50
+
+    # Fusion: log-linear blend of DeepRare prior and VAE posterior
+    # 0 = DeepRare only, 1 = VAE only
+    lambda_blend: float = 0.5
 
 
 @dataclass

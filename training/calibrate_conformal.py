@@ -90,7 +90,18 @@ def calibrate_conformal(
     standard_conformal.group_boundaries = []
     standard_conformal.calibrate(cal_scores, cal_labels, np.zeros_like(cal_re_values))
 
-    # Save calibration parameters
+    # Save calibration parameters.
+    # Contract for equitable branch in conformal_params.pkl:
+    # {
+    #   "group_thresholds": dict[int, float],
+    #   "group_sizes": dict[int, int],
+    #   "group_boundaries": list[float],
+    #   "global_threshold": float,
+    #   "alpha": float,
+    #   "target_coverage": float,
+    #   "empirical_coverage_by_group": dict[int, float],
+    #   "calibration_gap_by_group": dict[int, float],
+    # }
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     with open(f"{output_dir}/conformal_params.pkl", "wb") as f:
         pickle.dump(
@@ -101,6 +112,9 @@ def calibrate_conformal(
                     "group_boundaries": equitable_conformal.group_boundaries,
                     "global_threshold": equitable_conformal.global_threshold,
                     "alpha": equitable_conformal.alpha,
+                    "target_coverage": equitable_conformal.target_coverage,
+                    "empirical_coverage_by_group": equitable_conformal.empirical_coverage_by_group,
+                    "calibration_gap_by_group": equitable_conformal.calibration_gap_by_group,
                 },
                 "standard": {
                     "global_threshold": standard_conformal.global_threshold,

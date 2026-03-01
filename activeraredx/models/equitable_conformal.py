@@ -34,6 +34,9 @@ class EquitableConformalWrapper:
         self.n_groups = n_groups
         self.group_thresholds = {}
         self.group_sizes = {}
+        self.empirical_coverage_by_group = {}
+        self.calibration_gap_by_group = {}
+        self.target_coverage = 1 - alpha
         self.group_boundaries = [0.3, 0.6]
         self.global_threshold = None
         self.lambda_reg = 0.01
@@ -76,6 +79,14 @@ class EquitableConformalWrapper:
                     f"only {n_group} cases, using global threshold"
                 )
                 self.group_thresholds[g] = self.global_threshold
+                self.empirical_coverage_by_group[g] = self._empirical_coverage(
+                    cal_scores[group_mask],
+                    cal_labels[group_mask],
+                    self.group_thresholds[g],
+                )
+                self.calibration_gap_by_group[g] = abs(
+                    self.empirical_coverage_by_group[g] - self.target_coverage
+                )
                 continue
 
             group_scores = cal_scores[group_mask]
@@ -86,6 +97,14 @@ class EquitableConformalWrapper:
                 conformal_scores,
                 min(np.ceil((n_group + 1) * (1 - self.alpha)) / n_group, 1.0),
             )
+            self.empirical_coverage_by_group[g] = self._empirical_coverage(
+                group_scores,
+                group_labels,
+                self.group_thresholds[g],
+            )
+            self.calibration_gap_by_group[g] = abs(
+                self.empirical_coverage_by_group[g] - self.target_coverage
+            )
 
             print(
                 f"  Group {g} ({['HIGH','MEDIUM','LOW'][g]}): "
@@ -93,6 +112,35 @@ class EquitableConformalWrapper:
             )
 
         print(f"  Global fallback: q_hat={self.global_threshold:.4f}")
+
+    def _empirical_coverage(
+        self,
+        scores: np.ndarray,
+        labels: np.ndarray,
+        q_hat: float,
+    ) -> float:
+        """Compute empirical coverage for a calibrated threshold."""
+        if len(labels) == 0:
+            return 0.0
+
+        covered = 0
+        for i in range(len(labels)):
+            sorted_idx = np.argsort(-scores[i])
+            sorted_scores = scores[i][sorted_idx]
+            cumsum = np.cumsum(sorted_scores)
+
+            set_size = len(sorted_scores)
+            for j in range(len(sorted_scores)):
+                reg = self.lambda_reg * max(0, j + 1 - self.k_reg)
+                if cumsum[j] + reg >= q_hat:
+                    set_size = j + 1
+                    break
+
+            true_rank = np.where(sorted_idx == labels[i])[0]
+            if len(true_rank) > 0 and int(true_rank[0]) < set_size:
+                covered += 1
+
+        return float(covered / len(labels))
 
     def _compute_conformal_scores(
         self, scores: np.ndarray, labels: np.ndarray
@@ -120,6 +168,10 @@ class EquitableConformalWrapper:
         """
         group = self.assign_group(reconstruction_entropy)
         q_hat = self.group_thresholds.get(group, self.global_threshold)
+        empirical_coverage = self.empirical_coverage_by_group.get(group, 0.0)
+        calibration_gap = self.calibration_gap_by_group.get(
+            group, abs(empirical_coverage - self.target_coverage)
+        )
 
         sorted_idx = np.argsort(-scores)
         sorted_scores = scores[sorted_idx]
@@ -138,6 +190,9 @@ class EquitableConformalWrapper:
             "prediction_set_indices": sorted_idx[:set_size].tolist(),
             "set_size": set_size,
             "coverage_guarantee": 1 - self.alpha,
+            "target_coverage": float(self.target_coverage),
+            "empirical_coverage": float(empirical_coverage),
+            "calibration_gap": float(calibration_gap),
             "data_quality_group": group_names[min(group, len(group_names) - 1)],
             "group_threshold": float(q_hat),
             "global_threshold": float(self.global_threshold) if self.global_threshold else 0.0,
@@ -167,6 +222,9 @@ class EquitableConformalWrapper:
                 "re_range": re_ranges[g],
                 "n_calibration": self.group_sizes.get(g, 0),
                 "threshold": float(self.group_thresholds.get(g, 0)),
+                "empirical_coverage": float(self.empirical_coverage_by_group.get(g, 0.0)),
+                "target_coverage": float(self.target_coverage),
+                "calibration_gap": float(self.calibration_gap_by_group.get(g, 0.0)),
                 "expected_set_size": ["smaller", "medium", "larger"][min(g, 2)],
             }
 

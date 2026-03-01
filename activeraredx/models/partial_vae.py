@@ -9,6 +9,7 @@ features. Based on EDDI (Ma et al., ICML 2019).
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import numpy as np
 from typing import Tuple
 
 
@@ -285,3 +286,29 @@ class PartialVAE(nn.Module):
 
         results.sort(key=lambda x: x["information_gain"], reverse=True)
         return results[:top_k]
+
+
+class TemperatureScaledVAE(nn.Module):
+    """
+    Post-hoc temperature scaling wrapper for VAE disease logits.
+
+    Divides disease_logits by a learned temperature parameter to improve
+    calibration when ECE is high. Temperature > 1 softens predictions
+    (reduces overconfidence), temperature < 1 sharpens them.
+    """
+
+    def __init__(self, vae: PartialVAE, temperature: float = 1.0):
+        super().__init__()
+        self.vae = vae
+        self.temperature = nn.Parameter(torch.tensor(temperature))
+
+    def forward(self, *args, **kwargs):
+        out = self.vae(*args, **kwargs)
+        out["disease_logits"] = out["disease_logits"] / self.temperature
+        return out
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            return getattr(self.vae, name)
