@@ -130,11 +130,10 @@ class DeepRareRealisticMock:
     """
     Neural mock that produces DeepRare-shaped output using GNN embeddings.
 
-    Uses cosine similarity between the mean-pooled patient phenotype
-    embeddings and all disease node embeddings from the trained GNN.
-    This operates in the same representation space as the VAE, making
-    the mock architecturally consistent with what a neural ranker
-    would produce.
+    Uses negative L2 (Euclidean) distance between the mean-pooled patient
+    phenotype embeddings and all disease node embeddings from the trained
+    GNN. This matches the triplet margin loss (Euclidean) used during GNN
+    training, preserving the magnitude information the model learned.
     """
 
     def __init__(
@@ -143,9 +142,9 @@ class DeepRareRealisticMock:
         phenotype_embeddings: torch.Tensor,
         disease_ids: List[str],
         phenotype_to_idx: Dict[str, int],
-        temperature: float = 5.0,
+        temperature: float = 0.1,
     ):
-        self.disease_embeddings = F.normalize(disease_embeddings.float(), dim=-1)
+        self.disease_embeddings = disease_embeddings.float()
         self.phenotype_embeddings = phenotype_embeddings
         self.disease_ids = disease_ids
         self.phenotype_to_idx = phenotype_to_idx
@@ -156,7 +155,7 @@ class DeepRareRealisticMock:
         observed_phenotypes: List[str],
         top_k: int = 10,
     ) -> Dict:
-        """Generate a differential via cosine similarity in GNN embedding space."""
+        """Generate a differential via negative L2 distance in GNN embedding space."""
         obs_indices = [
             self.phenotype_to_idx[p]
             for p in observed_phenotypes
@@ -166,15 +165,16 @@ class DeepRareRealisticMock:
         if not obs_indices:
             return {
                 "differential": [],
-                "source": "mock_gnn_cosine",
+                "source": "mock_gnn_l2",
                 "n_input_phenotypes": len(observed_phenotypes),
             }
 
-        patient_emb = self.phenotype_embeddings[obs_indices].mean(dim=0)
-        patient_norm = F.normalize(patient_emb.unsqueeze(0).float(), dim=-1)
+        patient_emb = self.phenotype_embeddings[obs_indices].float().mean(dim=0)
 
-        sims = (patient_norm @ self.disease_embeddings.T).squeeze(0)
-        scores = torch.softmax(sims * self.temperature, dim=0).cpu().numpy()
+        # Negative L2 distance: closer diseases get higher scores
+        dists = torch.cdist(patient_emb.unsqueeze(0), self.disease_embeddings).squeeze(0)
+        neg_dists = -dists
+        scores = torch.softmax(neg_dists / self.temperature, dim=0).cpu().numpy()
 
         top_indices = np.argsort(-scores)[:top_k]
         differential = [
@@ -194,6 +194,6 @@ class DeepRareRealisticMock:
 
         return {
             "differential": differential,
-            "source": "mock_gnn_cosine",
+            "source": "mock_gnn_l2",
             "n_input_phenotypes": len(observed_phenotypes),
         }

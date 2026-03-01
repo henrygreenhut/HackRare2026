@@ -87,7 +87,7 @@ class DeepRareInterface:
     @property
     def mock_type(self) -> str:
         if self.gnn_mock is not None:
-            return "gnn_cosine"
+            return "gnn_l2"
         return "jaccard"
 
     async def diagnose(

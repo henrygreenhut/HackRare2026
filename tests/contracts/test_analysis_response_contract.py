@@ -102,14 +102,14 @@ def test_analysis_response_accepts_protocol_and_empirical_calibration_fields():
             "conformal": "c",
             "ig_blend": "i",
             "equity": "e",
-            "deeprare_mock_type": "gnn_cosine",
+            "deeprare_mock_type": "gnn_l2",
         },
     }
 
     parsed = AnalysisResponse(**payload)
     assert parsed.next_recommended_protocol is not None
     assert parsed.prediction_set.calibration_gap == 0.02
-    assert parsed.model_metadata.deeprare_mock_type == "gnn_cosine"
+    assert parsed.model_metadata.deeprare_mock_type == "gnn_l2"
 
 
 def test_conformal_artifact_contract_keys():

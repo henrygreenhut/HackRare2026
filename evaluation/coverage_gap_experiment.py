@@ -51,10 +51,10 @@ def coverage_gap_experiment(
         re_result = re_computer.compute(obs_emb, obs_val, obs_mask)
         re = re_result["reconstruction_entropy"]
 
-        std_set = conformal_standard.predict_set(disease_probs, 0.0)
+        std_set = conformal_standard.predict_set(disease_probs, n_observed=99)
         std_covered = true_idx in std_set["prediction_set_indices"]
 
-        eq_set = conformal_equitable.predict_set(disease_probs, re)
+        eq_set = conformal_equitable.predict_set(disease_probs, n_observed=n_hpo)
         eq_covered = true_idx in eq_set["prediction_set_indices"]
 
         if n_hpo <= 3:

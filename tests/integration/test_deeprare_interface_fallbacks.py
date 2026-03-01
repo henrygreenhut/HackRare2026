@@ -36,12 +36,12 @@ def test_live_error_falls_back_to_gnn(sample_observed_phenotypes, sample_deeprar
     interface.live.diagnose.side_effect = RuntimeError("live unavailable")
     interface.gnn_mock.diagnose.return_value = {
         "differential": sample_deeprare_differential[:1],
-        "source": "mock_gnn_cosine",
+        "source": "mock_gnn_l2",
     }
 
     result = asyncio.run(interface.diagnose(sample_observed_phenotypes))
 
-    assert result["source"] == "mock_gnn_cosine"
+    assert result["source"] == "mock_gnn_l2"
     assert result["differential"][0]["disease_id"] == "OMIM:100100"
     interface.jaccard_mock.diagnose.assert_not_called()
 
@@ -53,7 +53,7 @@ def test_empty_gnn_falls_back_to_jaccard(sample_observed_phenotypes):
     interface.gnn_mock = AsyncMock()
     interface.jaccard_mock = AsyncMock()
 
-    interface.gnn_mock.diagnose.return_value = {"differential": [], "source": "mock_gnn_cosine"}
+    interface.gnn_mock.diagnose.return_value = {"differential": [], "source": "mock_gnn_l2"}
     interface.jaccard_mock.diagnose.return_value = {
         "differential": [{"disease_id": "OMIM:MOCK_1", "confidence": 1.0}],
         "source": "mock_jaccard",
@@ -76,11 +76,11 @@ def test_force_mock_skips_live(sample_observed_phenotypes, sample_deeprare_diffe
     interface.live.diagnose.return_value = {"differential": sample_deeprare_differential}
     interface.gnn_mock.diagnose.return_value = {
         "differential": sample_deeprare_differential[:1],
-        "source": "mock_gnn_cosine",
+        "source": "mock_gnn_l2",
     }
 
     result = asyncio.run(interface.diagnose(sample_observed_phenotypes, force_mock=True))
 
-    assert result["source"] == "mock_gnn_cosine"
+    assert result["source"] == "mock_gnn_l2"
     interface.live.diagnose.assert_not_called()
 

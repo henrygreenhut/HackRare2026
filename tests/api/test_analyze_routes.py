@@ -107,7 +107,7 @@ class _PipelineStub:
                 "conformal": "c",
                 "ig_blend": "i",
                 "equity": "e",
-                "deeprare_mock_type": "gnn_cosine",
+                "deeprare_mock_type": "gnn_l2",
             },
         }
 
@@ -148,7 +148,7 @@ def test_analyze_route_returns_extended_contract():
     payload = response.json()
     assert "next_recommended_protocol" in payload
     assert "calibration_gap" in payload["prediction_set"]
-    assert payload["model_metadata"]["deeprare_mock_type"] == "gnn_cosine"
+    assert payload["model_metadata"]["deeprare_mock_type"] == "gnn_l2"
 
 
 def test_quick_route_includes_protocol_and_gap():

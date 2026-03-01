@@ -17,10 +17,10 @@ class EquitableConformalWrapper:
     """
     Group-conditional RAPS with equalized coverage guarantees.
 
-    Groups defined by reconstruction entropy (RE) buckets:
-        HIGH quality (RE < 0.3): well-documented patients
-        MEDIUM quality (0.3 <= RE < 0.6): moderate documentation
-        LOW quality (RE >= 0.6): sparse documentation
+    Groups defined by number of observed phenotypes:
+        HIGH quality (n_observed >= 5): well-documented patients
+        MEDIUM quality (3 <= n_observed < 5): moderate documentation
+        LOW quality (n_observed < 3): sparse documentation
 
     Each group gets its own calibrated threshold q_hat_g. Sparse-data
     patients get LARGER prediction sets (honestly reflecting uncertainty)
@@ -37,23 +37,25 @@ class EquitableConformalWrapper:
         self.empirical_coverage_by_group = {}
         self.calibration_gap_by_group = {}
         self.target_coverage = 1 - alpha
-        self.group_boundaries = [0.3, 0.6]
+        self.group_boundaries = [3, 5]
         self.global_threshold = None
         self.lambda_reg = 0.01
         self.k_reg = 5
 
-    def assign_group(self, reconstruction_entropy: float) -> int:
-        """Assign patient to data-quality group based on RE."""
-        for i, boundary in enumerate(self.group_boundaries):
-            if reconstruction_entropy < boundary:
-                return i
-        return len(self.group_boundaries)
+    def assign_group(self, n_observed: int) -> int:
+        """Assign patient to data-quality group based on observed phenotype count."""
+        if n_observed >= 5:
+            return 0  # HIGH
+        elif n_observed >= 3:
+            return 1  # MEDIUM
+        else:
+            return 2  # LOW
 
     def calibrate(
         self,
         cal_scores: np.ndarray,
         cal_labels: np.ndarray,
-        cal_re_values: np.ndarray,
+        cal_n_observed: np.ndarray,
     ):
         """
         Calibrate separately per group (Mondrian conformal prediction).
@@ -69,7 +71,7 @@ class EquitableConformalWrapper:
         )
 
         for g in range(self.n_groups):
-            group_mask = np.array([self.assign_group(re) == g for re in cal_re_values])
+            group_mask = np.array([self.assign_group(n) == g for n in cal_n_observed])
             n_group = group_mask.sum()
             self.group_sizes[g] = int(n_group)
 
@@ -157,16 +159,16 @@ class EquitableConformalWrapper:
         return np.array(conformal_scores)
 
     def predict_set(
-        self, scores: np.ndarray, reconstruction_entropy: float
+        self, scores: np.ndarray, n_observed: int
     ) -> dict:
         """
         Produce prediction set using group-specific threshold.
 
         Args:
             scores: (n_diseases,) confidence/softmax scores from VAE
-            reconstruction_entropy: RE value for this patient
+            n_observed: number of observed phenotypes for this patient
         """
-        group = self.assign_group(reconstruction_entropy)
+        group = self.assign_group(n_observed)
         q_hat = self.group_thresholds.get(group, self.global_threshold)
         empirical_coverage = self.empirical_coverage_by_group.get(group, 0.0)
         calibration_gap = self.calibration_gap_by_group.get(
@@ -209,17 +211,11 @@ class EquitableConformalWrapper:
         """Summary of calibration for display in UI / API."""
         groups_info = {}
         group_names = ["HIGH", "MEDIUM", "LOW"]
-        re_ranges = [
-            [0.0, self.group_boundaries[0]] if self.group_boundaries else [0.0, 1.0],
-            [self.group_boundaries[0], self.group_boundaries[1]]
-            if len(self.group_boundaries) > 1
-            else [0.0, 1.0],
-            [self.group_boundaries[1], 1.0] if len(self.group_boundaries) > 1 else [0.0, 1.0],
-        ]
+        n_obs_ranges = [">=5", "3-4", "<=2"]
 
         for g in range(self.n_groups):
             groups_info[group_names[g]] = {
-                "re_range": re_ranges[g],
+                "n_observed_range": n_obs_ranges[g],
                 "n_calibration": self.group_sizes.get(g, 0),
                 "threshold": float(self.group_thresholds.get(g, 0)),
                 "empirical_coverage": float(self.empirical_coverage_by_group.get(g, 0.0)),

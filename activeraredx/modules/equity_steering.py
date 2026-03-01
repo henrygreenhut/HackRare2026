@@ -12,18 +12,17 @@ from typing import Dict, List, Set
 
 class EquityAwareAcquisitionSteerer:
     """
-    When RE is high (data-sparse patient), re-rank recommendations to
-    prioritize:
+    When documentation is sparse (few observed phenotypes), re-rank
+    recommendations to prioritize:
         1. FREE assessments (history, physical exam) over expensive tests
         2. Phenotypes from MISSING body-system categories
         3. Phenotypes that reduce EPISTEMIC uncertainty specifically
 
-    Steering is a continuous function of RE, not a binary flag. A patient
-    with RE=0.35 gets light steering, RE=0.8 gets aggressive steering.
+    Steering intensity scales with documentation sparsity: a patient with
+    3 phenotypes gets light steering, 1 phenotype gets aggressive steering.
     """
 
-    STEERING_ONSET = 0.3
-    STEERING_MAX = 1.0
+    STEERING_THRESHOLD = 5
 
     def steer(
         self,
@@ -34,6 +33,7 @@ class EquityAwareAcquisitionSteerer:
         all_expected_categories: Set[str],
         hpo_category_map: Dict[str, str],
         base_cost_sensitivity: float = 0.3,
+        n_observed: int = 0,
     ) -> List[Dict]:
         """
         Re-weight IG rankings when equity concerns are detected.
@@ -46,8 +46,9 @@ class EquityAwareAcquisitionSteerer:
             all_expected_categories: categories expected given the differential
             hpo_category_map: {hpo_id: top_level_category_id}
             base_cost_sensitivity: default cost weight (before equity adjustment)
+            n_observed: number of observed phenotypes for this patient
         """
-        if reconstruction_entropy < self.STEERING_ONSET:
+        if n_observed >= self.STEERING_THRESHOLD:
             for item in ig_rankings:
                 item["equity_adjusted_score"] = item.get(
                     "cost_efficiency", item.get("ig_combined", 0)
@@ -58,8 +59,7 @@ class EquityAwareAcquisitionSteerer:
             return ig_rankings
 
         equity_boost = min(
-            (reconstruction_entropy - self.STEERING_ONSET)
-            / (self.STEERING_MAX - self.STEERING_ONSET),
+            (self.STEERING_THRESHOLD - n_observed) / self.STEERING_THRESHOLD,
             1.0,
         )
 
@@ -101,10 +101,12 @@ class EquityAwareAcquisitionSteerer:
 
     @staticmethod
     def summarize_steering(
-        ig_rankings: List[Dict], reconstruction_entropy: float
+        ig_rankings: List[Dict],
+        reconstruction_entropy: float,
+        n_observed: int = 0,
     ) -> Dict:
         """Generate a human-readable summary of equity steering effects."""
-        if reconstruction_entropy < EquityAwareAcquisitionSteerer.STEERING_ONSET:
+        if n_observed >= EquityAwareAcquisitionSteerer.STEERING_THRESHOLD:
             return {
                 "active": False,
                 "summary": "Phenotype documentation is sufficient. No equity adjustment needed.",
@@ -129,11 +131,12 @@ class EquityAwareAcquisitionSteerer:
             )
         )
 
-        intensity = min((reconstruction_entropy - 0.3) / 0.7, 1.0)
+        threshold = EquityAwareAcquisitionSteerer.STEERING_THRESHOLD
+        intensity = min((threshold - n_observed) / threshold, 1.0)
 
         return {
             "active": True,
-            "reconstruction_entropy": reconstruction_entropy,
+            "n_observed": n_observed,
             "boost_intensity": intensity,
             "free_assessments_in_top_3": free_in_top3,
             "cost_boosted_in_top_5": n_cost_boosted,

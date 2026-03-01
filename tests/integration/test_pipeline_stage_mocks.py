@@ -117,7 +117,7 @@ def test_analyze_uses_fused_scores_for_conformal_and_ig(monkeypatch):
     pipe.conformal = SimpleNamespace(
         alpha=0.1,
         n_groups=3,
-        predict_set=MagicMock(side_effect=lambda scores, reconstruction_entropy: {
+        predict_set=MagicMock(side_effect=lambda scores, n_observed: {
             "prediction_set_indices": [1],
             "set_size": 1,
             "coverage_guarantee": 0.9,
@@ -128,7 +128,7 @@ def test_analyze_uses_fused_scores_for_conformal_and_ig(monkeypatch):
             "group_threshold": 0.8,
             "global_threshold": 0.78,
             "calibration_group_size": 20,
-            "note": f"{float(reconstruction_entropy):.2f}",
+            "note": f"n_observed={n_observed}",
             "_scores": scores.tolist(),
         }),
         get_coverage_report=MagicMock(return_value={}),

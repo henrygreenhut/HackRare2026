@@ -40,7 +40,7 @@ def calibrate_conformal(
 
     cal_scores = []
     cal_labels = []
-    cal_re_values = []
+    cal_n_observed = []
 
     with torch.no_grad():
         for case in calibration_cases:
@@ -62,33 +62,32 @@ def calibrate_conformal(
             true_idx = case.get("true_disease_index", 0)
             cal_labels.append(true_idx)
 
-            re_result = re_computer.compute(obs_emb, obs_val, obs_mask)
-            cal_re_values.append(re_result["reconstruction_entropy"])
+            cal_n_observed.append(len(obs_indices))
 
     cal_scores = np.array(cal_scores)
     cal_labels = np.array(cal_labels)
-    cal_re_values = np.array(cal_re_values)
+    cal_n_observed = np.array(cal_n_observed)
 
     print(
-        f"  RE distribution: mean={cal_re_values.mean():.3f}, "
-        f"std={cal_re_values.std():.3f}, "
-        f"min={cal_re_values.min():.3f}, max={cal_re_values.max():.3f}"
+        f"  n_observed distribution: mean={cal_n_observed.mean():.1f}, "
+        f"std={cal_n_observed.std():.1f}, "
+        f"min={cal_n_observed.min()}, max={cal_n_observed.max()}"
     )
 
-    for g, name in enumerate(["HIGH (<0.3)", "MEDIUM (0.3-0.6)", "LOW (>=0.6)"]):
-        boundaries = [(0, 0.3), (0.3, 0.6), (0.6, float("inf"))]
+    for g, name in enumerate(["HIGH (>=5)", "MEDIUM (3-4)", "LOW (<=2)"]):
+        boundaries = [(5, float("inf")), (3, 5), (0, 3)]
         lo, hi = boundaries[g]
-        n_in_group = ((cal_re_values >= lo) & (cal_re_values < hi)).sum()
-        print(f"  Group {name}: {n_in_group} cases ({n_in_group / len(cal_re_values):.0%})")
+        n_in_group = ((cal_n_observed >= lo) & (cal_n_observed < hi)).sum()
+        print(f"  Group {name}: {n_in_group} cases ({n_in_group / len(cal_n_observed):.0%})")
 
     # Calibrate group-conditional conformal (Mondrian CP)
     equitable_conformal = EquitableConformalWrapper(alpha=alpha, n_groups=3)
-    equitable_conformal.calibrate(cal_scores, cal_labels, cal_re_values)
+    equitable_conformal.calibrate(cal_scores, cal_labels, cal_n_observed)
 
     # Calibrate standard (single-threshold) conformal for comparison
     standard_conformal = EquitableConformalWrapper(alpha=alpha, n_groups=1)
     standard_conformal.group_boundaries = []
-    standard_conformal.calibrate(cal_scores, cal_labels, np.zeros_like(cal_re_values))
+    standard_conformal.calibrate(cal_scores, cal_labels, np.full_like(cal_n_observed, 99))
 
     # Save calibration parameters.
     # Contract for equitable branch in conformal_params.pkl:

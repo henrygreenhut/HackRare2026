@@ -54,6 +54,11 @@ class DualInformationGainEngine:
 
         Returns list of dicts with both VAE and Bayesian IG scores.
         """
+        # Only compute IG for phenotype indices that the resolver can map
+        # to HPO IDs — avoids returning None hpo_ids from indices beyond the
+        # resolver's range (e.g. HPOA version drift from training).
+        valid_indices = set(idx_to_phenotype.keys())
+
         vae_results = self.vae.compute_all_information_gains(
             phenotype_gnn_embeddings,
             phenotype_values,
@@ -61,6 +66,7 @@ class DualInformationGainEngine:
             all_phenotype_embeddings,
             observed_indices,
             top_k=top_k * 2,
+            valid_indices=valid_indices,
         )
 
         bayesian_results = self.bayesian.rank_all_phenotypes(

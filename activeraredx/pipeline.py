@@ -122,21 +122,33 @@ class ActiveRareDxPipeline:
 
         self._gnn_embed_dim = gnn_embed_dim
 
-        # Load Partial VAE
+        # Load Partial VAE — infer n_phenotypes/n_diseases from checkpoint
+        # if available, to handle HPOA version drift
+        vae_path = ckpt_path / "vae_best.pt"
+        vae_n_phenotypes = self.phenotype_resolver.n_phenotypes
+        vae_n_diseases = self.phenotype_resolver.n_diseases
+        if vae_path.exists():
+            vae_state = torch.load(
+                str(vae_path), map_location=self.device, weights_only=True
+            )
+            # phenotype_decoder final layer: [n_phenotypes, hidden]
+            if "phenotype_decoder.6.bias" in vae_state:
+                vae_n_phenotypes = vae_state["phenotype_decoder.6.bias"].shape[0]
+            # disease_decoder final layer: [n_diseases, hidden]
+            if "disease_decoder.3.bias" in vae_state:
+                vae_n_diseases = vae_state["disease_decoder.3.bias"].shape[0]
+
         self.vae = PartialVAE(
-            n_phenotypes=self.phenotype_resolver.n_phenotypes,
-            n_diseases=self.phenotype_resolver.n_diseases,
+            n_phenotypes=vae_n_phenotypes,
+            n_diseases=vae_n_diseases,
             gnn_embed_dim=gnn_embed_dim,
             latent_dim=self.config.model.vae_latent_dim,
             encoder_hidden=self.config.model.vae_encoder_hidden,
             decoder_hidden=self.config.model.vae_decoder_hidden,
         )
 
-        vae_path = ckpt_path / "vae_best.pt"
         if vae_path.exists():
-            self.vae.load_state_dict(
-                torch.load(str(vae_path), map_location=self.device, weights_only=True)
-            )
+            self.vae.load_state_dict(vae_state)
             self._models_loaded = True
         self.vae.to(self.device)
         self.vae.eval()
@@ -356,7 +368,8 @@ class ActiveRareDxPipeline:
         reconstruction_entropy = re_result["reconstruction_entropy"]
 
         # Step 8: Group-conditional conformal prediction set (Equity Layer 2)
-        prediction_set = self.conformal.predict_set(fused_probs, reconstruction_entropy)
+        n_observed = len(observed)
+        prediction_set = self.conformal.predict_set(fused_probs, n_observed)
 
         # Step 9: Equity-aware acquisition steering (Equity Layer 3)
         observed_categories = set()
@@ -382,10 +395,11 @@ class ActiveRareDxPipeline:
             all_expected_categories=all_expected_categories,
             hpo_category_map=self.phenotype_resolver.hpo_category_map,
             base_cost_sensitivity=self.cost_sensitivity,
+            n_observed=n_observed,
         )
 
         steering_summary = EquityAwareAcquisitionSteerer.summarize_steering(
-            ig_rankings, reconstruction_entropy
+            ig_rankings, reconstruction_entropy, n_observed=n_observed
         )
 
         # Assemble equity report

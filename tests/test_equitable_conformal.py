@@ -10,9 +10,9 @@ class TestEquitableConformal:
         self.wrapper = EquitableConformalWrapper(alpha=0.10, n_groups=3)
 
     def test_assign_group(self):
-        assert self.wrapper.assign_group(0.1) == 0
-        assert self.wrapper.assign_group(0.4) == 1
-        assert self.wrapper.assign_group(0.8) == 2
+        assert self.wrapper.assign_group(10) == 0   # HIGH: >=5 phenotypes
+        assert self.wrapper.assign_group(4) == 1    # MEDIUM: 3-4 phenotypes
+        assert self.wrapper.assign_group(1) == 2    # LOW: <=2 phenotypes
 
     def test_calibrate(self):
         np.random.seed(42)
@@ -21,9 +21,9 @@ class TestEquitableConformal:
 
         cal_scores = np.random.dirichlet(np.ones(n_diseases), size=n)
         cal_labels = np.random.randint(0, n_diseases, size=n)
-        cal_re = np.random.uniform(0, 1, size=n)
+        cal_n_observed = np.random.randint(1, 15, size=n)
 
-        self.wrapper.calibrate(cal_scores, cal_labels, cal_re)
+        self.wrapper.calibrate(cal_scores, cal_labels, cal_n_observed)
 
         assert self.wrapper.global_threshold is not None
         assert len(self.wrapper.group_thresholds) > 0
@@ -34,7 +34,7 @@ class TestEquitableConformal:
         self.wrapper.group_sizes = {0: 50, 1: 30, 2: 20}
 
         scores = np.array([0.4, 0.3, 0.15, 0.1, 0.05])
-        result = self.wrapper.predict_set(scores, reconstruction_entropy=0.1)
+        result = self.wrapper.predict_set(scores, n_observed=10)
 
         assert "prediction_set_indices" in result
         assert "set_size" in result
@@ -48,8 +48,8 @@ class TestEquitableConformal:
 
         scores = np.array([0.3, 0.25, 0.2, 0.15, 0.1])
 
-        high_set = self.wrapper.predict_set(scores, 0.1)
-        low_set = self.wrapper.predict_set(scores, 0.8)
+        high_set = self.wrapper.predict_set(scores, n_observed=10)
+        low_set = self.wrapper.predict_set(scores, n_observed=2)
 
         assert low_set["set_size"] >= high_set["set_size"]
 

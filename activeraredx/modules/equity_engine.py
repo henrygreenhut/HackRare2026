@@ -76,10 +76,14 @@ class ReconstructionEntropyComputer:
             epistemic_re = epistemic.mean().item()
             aleatoric_re = aleatoric.mean().item()
 
-            if total_re < 0.3:
+            # Group by number of observed phenotypes — clinically defensible
+            # and robust across different VAE training runs (RE magnitude can
+            # vary with model capacity and data version).
+            n_observed = int(mask.sum().item())
+            if n_observed >= 5:
                 group = "HIGH"
                 group_idx = 0
-            elif total_re < 0.6:
+            elif n_observed >= 3:
                 group = "MEDIUM"
                 group_idx = 1
             else:
@@ -104,30 +108,19 @@ class ReconstructionEntropyComputer:
         """Human-readable interpretation for clinician-facing output."""
         if group == "HIGH":
             return (
-                "HIGH confidence: observed phenotypes provide strong signal "
-                "for diagnosis. Proceed with differential."
-            )
-        elif group == "MEDIUM" and epistemic_re > 0.15:
-            return (
-                "MODERATE confidence: some phenotype categories remain "
-                "uncertain due to incomplete documentation. Consider "
-                "assessing unexamined body systems before finalizing."
+                "HIGH confidence: sufficient phenotypes documented for "
+                "reliable diagnosis. Proceed with differential."
             )
         elif group == "MEDIUM":
             return (
-                "MODERATE confidence: inherent variability in candidate "
-                "diseases limits certainty. Additional phenotyping may help."
-            )
-        elif epistemic_re > 0.2:
-            return (
-                "LOW confidence — DATA GAP DETECTED: model predictions "
-                "disagree across samples, indicating insufficient phenotype "
-                "documentation for reliable diagnosis. PRIORITY: gather more "
-                "phenotypes before relying on this differential. See "
-                "equity-adjusted recommendations below."
+                "MODERATE confidence: additional phenotype documentation "
+                "may improve diagnostic certainty. Consider assessing "
+                "unexamined body systems before finalizing."
             )
         else:
             return (
-                "LOW confidence: high inherent variability in this disease "
-                "category. Consider broader workup including genetic testing."
+                "LOW confidence — SPARSE DOCUMENTATION: fewer than 3 "
+                "phenotypes observed. PRIORITY: gather more phenotypes "
+                "before relying on this differential. See equity-adjusted "
+                "recommendations below."
             )

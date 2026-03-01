@@ -278,13 +278,23 @@ class PartialVAE(nn.Module):
         all_phenotype_embeddings: torch.Tensor,
         observed_indices: set,
         top_k: int = 20,
+        valid_indices: set = None,
     ) -> list:
-        """Compute IG for all unobserved phenotypes and return top-K."""
+        """Compute IG for all unobserved phenotypes and return top-K.
+
+        Args:
+            valid_indices: If provided, only compute IG for these phenotype
+                indices.  Used to skip indices beyond the resolver's mapping
+                (e.g. when the HPOA version drifts from training).
+        """
         self.eval()
         results = []
+        candidate_indices = valid_indices if valid_indices is not None else range(
+            all_phenotype_embeddings.shape[0]
+        )
 
         with torch.no_grad():
-            for j in range(all_phenotype_embeddings.shape[0]):
+            for j in candidate_indices:
                 if j in observed_indices:
                     continue
                 candidate_emb = all_phenotype_embeddings[j].unsqueeze(0).unsqueeze(0)

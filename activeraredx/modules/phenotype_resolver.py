@@ -29,16 +29,16 @@ HPO_TOP_LEVEL_CATEGORIES = {
     "HP:0000818": "Endocrine",
     "HP:0001939": "Metabolism",
     "HP:0000119": "Genitourinary",
-    "HP:0003549": "Connective tissue",
+    "HP:0033127": "Musculoskeletal",
     "HP:0001574": "Integument",
-    "HP:0000924": "Skeletal",
-    "HP:0003011": "Musculature",
     "HP:0001507": "Growth",
     "HP:0000478": "Eye",
     "HP:0000598": "Ear",
     "HP:0025031": "Digestive",
     "HP:0002664": "Neoplasm",
     "HP:0001197": "Prenatal and birth",
+    "HP:0040064": "Limbs",
+    "HP:0002715": "Immune system",
 }
 
 
@@ -132,14 +132,19 @@ class PhenotypeProfileResolver:
         return dpm
 
     def _build_category_map(self):
-        """Map each HPO term to its top-level category via ontology traversal."""
+        """Map each HPO term to its top-level category via ontology traversal.
+
+        In obonet, edges point from child → parent (is_a direction), so
+        ``nx.descendants`` follows edges toward the root, yielding the
+        ontological *ancestors* (more general terms) of a given node.
+        """
         import networkx as nx
 
         for hpo_id in self.hpo_graph.nodes():
             if not hpo_id.startswith("HP:"):
                 continue
             try:
-                ancestors = nx.ancestors(self.hpo_graph, hpo_id)
+                ancestors = nx.descendants(self.hpo_graph, hpo_id)
             except nx.NetworkXError:
                 continue
 

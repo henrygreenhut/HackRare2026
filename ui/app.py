@@ -1,9 +1,14 @@
 """
-Streamlit UI for ActiveRareDx.
+Streamlit UI for CheckMate.
 
 Provides an interactive interface for patient analysis with tabs for
 next steps, equity dashboard, WWCMM, and model info.
 """
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import streamlit as st
 import httpx
@@ -12,14 +17,14 @@ import json
 API_URL = "http://localhost:8000"
 
 st.set_page_config(
-    page_title="ActiveRareDx",
+    page_title="CheckMate",
     page_icon="🧬",
     layout="wide",
 )
 
-st.title("ActiveRareDx v2")
+st.title("CheckMate v2")
 st.caption(
-    "DeepRare tells you what it could be. ActiveRareDx tells you what to do next."
+    "DeepRare tells you what it could be. CheckMate tells you what to do next."
 )
 
 # ---- Sidebar: Patient Input ----

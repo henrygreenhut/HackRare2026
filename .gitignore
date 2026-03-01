@@ -54,3 +54,5 @@ Thumbs.db
 evaluation/results/*.json
 evaluation/results/*.png
 evaluation/results/*.csv
+
+CLAUDE.md

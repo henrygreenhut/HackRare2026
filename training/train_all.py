@@ -336,8 +336,9 @@ def _validate_gnn(model, edge_index, node_type_ranges, val_patients,
     """
     Compute triplet accuracy on held-out synthetic patients.
 
-    For each patient, check whether the patient embedding is closer (cosine)
+    For each patient, check whether the patient embedding is closer (L2)
     to the true disease than to a randomly sampled negative disease.
+    Uses Euclidean distance to match the TripletMarginLoss training objective.
     """
     model.eval()
     n_diseases = len(disease_to_idx)
@@ -351,7 +352,6 @@ def _validate_gnn(model, edge_index, node_type_ranges, val_patients,
 
     correct = 0
     total = 0
-    cos = torch.nn.CosineSimilarity(dim=0)
     rng = random.Random(0)
 
     for patient in val_patients:
@@ -369,9 +369,9 @@ def _validate_gnn(model, edge_index, node_type_ranges, val_patients,
         while neg_idx == true_idx:
             neg_idx = rng.randrange(n_diseases)
 
-        sim_pos = cos(patient_emb, disease_embs[true_idx])
-        sim_neg = cos(patient_emb, disease_embs[neg_idx])
-        if sim_pos > sim_neg:
+        dist_pos = torch.dist(patient_emb, disease_embs[true_idx])
+        dist_neg = torch.dist(patient_emb, disease_embs[neg_idx])
+        if dist_pos < dist_neg:
             correct += 1
         total += 1
 
