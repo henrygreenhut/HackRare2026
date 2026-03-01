@@ -99,4 +99,18 @@ class DualInformationGainEngine:
             })
 
         blended.sort(key=lambda x: x["ig_combined"], reverse=True)
-        return blended[:top_k]
+
+        # Guarantee top Bayesian items are represented. With high alpha the
+        # VAE can otherwise crowd out all Bayesian phenotypes.
+        BAYESIAN_QUOTA = 5
+        top = blended[:top_k]
+        top_hpos = {item["hpo_id"] for item in top}
+        bayesian_top_hpos = [r["hpo_id"] for r in bayesian_results[:BAYESIAN_QUOTA]]
+        missing = [
+            item for item in blended[top_k:]
+            if item["hpo_id"] in bayesian_top_hpos and item["hpo_id"] not in top_hpos
+        ]
+        if missing:
+            top = top[:top_k - len(missing)] + missing
+
+        return top

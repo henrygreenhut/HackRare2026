@@ -197,6 +197,7 @@ class ActiveRareDxPipeline:
         # Initialize modules
         self.equity_steerer = EquityAwareAcquisitionSteerer()
         self.action_mapper = ActionMapper(hpo_obo_path if Path(hpo_obo_path).exists() else None)
+        self.action_mapper.hpo_category_map = self.phenotype_resolver.hpo_category_map
         self.reanalysis = ReanalysisTrigger(
             str(data_path / "genemap2.txt") if (data_path / "genemap2.txt").exists() else None
         )
@@ -264,6 +265,10 @@ class ActiveRareDxPipeline:
             "settings": dict,
         }
         """
+        settings = request.get("settings") or {}
+        cost_sensitivity = float(settings.get("cost_sensitivity", self.cost_sensitivity))
+        coverage_level = float(settings.get("coverage_level", 1 - self.conformal.alpha))
+
         observed = request["observed_phenotypes"]
         negated = request.get("negated_phenotypes", [])
 
@@ -339,7 +344,7 @@ class ActiveRareDxPipeline:
             action = self.action_mapper.map_phenotype_to_action(item.get("hpo_id", ""))
             item["action"] = action
             item["cost_efficiency"] = self.action_mapper.compute_cost_efficiency(
-                item["ig_combined"], action["cost_tier"], self.cost_sensitivity
+                item["ig_combined"], action["cost_tier"], cost_sensitivity
             )
 
         ig_rankings.sort(key=lambda x: x["cost_efficiency"], reverse=True)
@@ -349,7 +354,9 @@ class ActiveRareDxPipeline:
         reconstruction_entropy = re_result["reconstruction_entropy"]
 
         # Step 8: Group-conditional conformal prediction set (Equity Layer 2)
-        prediction_set = self.conformal.predict_set(fused_probs, reconstruction_entropy)
+        prediction_set = self.conformal.predict_set(
+            fused_probs, reconstruction_entropy, alpha_override=1 - coverage_level
+        )
 
         # Step 9: Equity-aware acquisition steering (Equity Layer 3)
         observed_categories = set()
@@ -374,7 +381,7 @@ class ActiveRareDxPipeline:
             observed_categories=observed_categories,
             all_expected_categories=all_expected_categories,
             hpo_category_map=self.phenotype_resolver.hpo_category_map,
-            base_cost_sensitivity=self.cost_sensitivity,
+            base_cost_sensitivity=cost_sensitivity,
         )
 
         steering_summary = EquityAwareAcquisitionSteerer.summarize_steering(

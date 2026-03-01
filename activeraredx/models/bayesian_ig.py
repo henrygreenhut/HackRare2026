@@ -115,6 +115,12 @@ class BayesianInformationGainEngine:
         top_k: int = 50,
     ) -> list:
         """Rank all unobserved phenotypes by expected information gain."""
+        known = {d: p for d, p in posterior.items() if d in likelihoods and likelihoods[d]}
+        if known:
+            total = sum(known.values())
+            if total > 0:
+                posterior = {d: p / total for d, p in known.items()}
+
         all_phenotypes = set()
         for disease_likes in likelihoods.values():
             all_phenotypes.update(disease_likes.keys())

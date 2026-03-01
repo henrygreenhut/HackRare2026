@@ -17,21 +17,39 @@ if _project_root not in sys.path:
 import streamlit as st
 import httpx
 import json
+import base64
+from pathlib import Path
 
 API_URL = "http://localhost:8000"
 
+_logo_path = Path(__file__).resolve().parent.parent / "logo.png"
+
 st.set_page_config(
-    page_title="ActiveRareDx",
-    page_icon="🧬",
+    page_title="CheckMate",
+    page_icon=str(_logo_path) if _logo_path.exists() else "♟️",
     layout="wide",
 )
 
-st.title("ActiveRareDx v2")
-st.caption(
-    "DeepRare tells you what it could be. ActiveRareDx tells you what to do next."
+if _logo_path.exists():
+    _logo_b64 = base64.b64encode(_logo_path.read_bytes()).decode()
+    _logo_src = f"data:image/png;base64,{_logo_b64}"
+else:
+    _logo_src = ""
+
+st.markdown(
+    f"""
+    <div style="display:flex; align-items:center; gap:16px; margin-bottom:4px;">
+        {"" if not _logo_src else f'<img src="{_logo_src}" style="height:56px; width:56px; object-fit:contain; border-radius:8px; flex-shrink:0;">'}
+        <div>
+            <span style="font-size:2rem; font-weight:700; line-height:1.1;">CheckMate</span><br>
+            <span style="font-size:0.9rem; color:#888;">Accuracy in every move</span>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
-# ---- Sidebar: Patient Input ----
+# ---- Sidebar ----
 with st.sidebar:
     st.header("Patient Input")
 
@@ -48,6 +66,9 @@ with st.sidebar:
     )
 
     patient_id = st.text_input("Patient ID", value="demo_patient")
+
+    st.file_uploader("Upload Genomic Data (VCF)", type=["vcf"], key="vcf_upload")
+    st.file_uploader("Patient Notes (TXT)", type=["txt"], key="notes_upload")
 
     col1, col2 = st.columns(2)
     with col1:
@@ -85,6 +106,10 @@ if analyze_button:
         "patient_id": patient_id,
         "observed_phenotypes": observed,
         "negated_phenotypes": negated,
+        "settings": {
+            "coverage_level": confidence,
+            "cost_sensitivity": cost_sens,
+        },
     }
 
     if prior_test_date and prior_test_type != "None":

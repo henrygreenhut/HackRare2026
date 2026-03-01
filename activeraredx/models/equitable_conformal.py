@@ -157,7 +157,7 @@ class EquitableConformalWrapper:
         return np.array(conformal_scores)
 
     def predict_set(
-        self, scores: np.ndarray, reconstruction_entropy: float
+        self, scores: np.ndarray, reconstruction_entropy: float, alpha_override: float = None
     ) -> dict:
         """
         Produce prediction set using group-specific threshold.
@@ -165,6 +165,7 @@ class EquitableConformalWrapper:
         Args:
             scores: (n_diseases,) confidence/softmax scores from VAE
             reconstruction_entropy: RE value for this patient
+            alpha_override: if provided, scale q_hat to approximate a different coverage level
         """
         group = self.assign_group(reconstruction_entropy)
         q_hat = self.group_thresholds.get(group, self.global_threshold)
@@ -172,6 +173,9 @@ class EquitableConformalWrapper:
         calibration_gap = self.calibration_gap_by_group.get(
             group, abs(empirical_coverage - self.target_coverage)
         )
+
+        if alpha_override is not None and alpha_override != self.alpha and self.alpha < 1.0:
+            q_hat = q_hat * (1 - alpha_override) / (1 - self.alpha)
 
         sorted_idx = np.argsort(-scores)
         sorted_scores = scores[sorted_idx]
@@ -189,7 +193,7 @@ class EquitableConformalWrapper:
         return {
             "prediction_set_indices": sorted_idx[:set_size].tolist(),
             "set_size": set_size,
-            "coverage_guarantee": 1 - self.alpha,
+            "coverage_guarantee": 1 - (alpha_override if alpha_override is not None else self.alpha),
             "target_coverage": float(self.target_coverage),
             "empirical_coverage": float(empirical_coverage),
             "calibration_gap": float(calibration_gap),

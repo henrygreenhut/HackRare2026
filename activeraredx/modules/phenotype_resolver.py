@@ -132,21 +132,24 @@ class PhenotypeProfileResolver:
         return dpm
 
     def _build_category_map(self):
-        """Map each HPO term to its top-level category via ontology traversal."""
+        """Map each HPO term to its top-level category via ontology traversal.
+
+        obonet edges go child -> parent (following is_a), so in the directed
+        graph nx.ancestors(G, cat_id) gives all ontological descendants of
+        cat_id (all terms that eventually IS-A cat_id). Iterating over the 18
+        top-level categories is O(18 * n) instead of O(n^2).
+        """
         import networkx as nx
 
-        for hpo_id in self.hpo_graph.nodes():
-            if not hpo_id.startswith("HP:"):
-                continue
+        for cat_id in HPO_TOP_LEVEL_CATEGORIES:
+            self.hpo_category_map[cat_id] = cat_id
             try:
-                ancestors = nx.ancestors(self.hpo_graph, hpo_id)
+                ontological_descendants = nx.ancestors(self.hpo_graph, cat_id)
             except nx.NetworkXError:
                 continue
-
-            for cat_id in HPO_TOP_LEVEL_CATEGORIES:
-                if cat_id in ancestors or cat_id == hpo_id:
+            for hpo_id in ontological_descendants:
+                if hpo_id.startswith("HP:") and hpo_id not in self.hpo_category_map:
                     self.hpo_category_map[hpo_id] = cat_id
-                    break
 
     def _load_orphanet_xref(self, path: str):
         """Load Orphanet cross-reference XML for OMIM<->Orphanet mapping."""
