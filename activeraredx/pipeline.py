@@ -70,6 +70,7 @@ class ActiveRareDxPipeline:
         # Load GNN embeddings (pre-computed)
         pheno_emb_path = ckpt_path / "phenotype_embeddings.pt"
         disease_emb_path = ckpt_path / "disease_embeddings.pt"
+        kg_meta_path = ckpt_path / "kg_metadata.pt"
         gnn_embed_dim = self.config.model.gnn_out_channels
 
         if pheno_emb_path.exists():
@@ -95,17 +96,45 @@ class ActiveRareDxPipeline:
 
         self._gnn_embed_dim = gnn_embed_dim
 
-        # Load Partial VAE
+        # Load training-time index mappings from kg_metadata so that phenotype
+        # indices are consistent with the saved embeddings and VAE weights.
+        if kg_meta_path.exists():
+            _kg = torch.load(str(kg_meta_path), map_location="cpu", weights_only=True)
+            _p2i = _kg.get("phenotype_to_idx", {})
+            _d2i = _kg.get("disease_to_idx", {})
+            if _p2i:
+                self.phenotype_resolver.phenotype_to_idx = dict(_p2i)
+                self.phenotype_resolver.idx_to_phenotype = {
+                    int(i): p for p, i in _p2i.items()
+                }
+                self.phenotype_resolver.n_phenotypes = len(_p2i)
+            if _d2i:
+                self.phenotype_resolver.disease_to_idx = dict(_d2i)
+                self.phenotype_resolver.idx_to_disease = {
+                    int(i): d for d, i in _d2i.items()
+                }
+                self.phenotype_resolver.n_diseases = len(_d2i)
+
+        # Load Partial VAE — infer dims from checkpoint if available
+        vae_path = ckpt_path / "vae_best.pt"
+        n_phenotypes = self.phenotype_resolver.n_phenotypes
+        n_diseases = self.phenotype_resolver.n_diseases
+        if vae_path.exists():
+            _sd = torch.load(str(vae_path), map_location="cpu", weights_only=True)
+            if "phenotype_decoder.6.weight" in _sd:
+                n_phenotypes = _sd["phenotype_decoder.6.weight"].shape[0]
+            if "disease_decoder.3.weight" in _sd:
+                n_diseases = _sd["disease_decoder.3.weight"].shape[0]
+
         self.vae = PartialVAE(
-            n_phenotypes=self.phenotype_resolver.n_phenotypes,
-            n_diseases=self.phenotype_resolver.n_diseases,
+            n_phenotypes=n_phenotypes,
+            n_diseases=n_diseases,
             gnn_embed_dim=gnn_embed_dim,
             latent_dim=self.config.model.vae_latent_dim,
             encoder_hidden=self.config.model.vae_encoder_hidden,
             decoder_hidden=self.config.model.vae_decoder_hidden,
         )
 
-        vae_path = ckpt_path / "vae_best.pt"
         if vae_path.exists():
             self.vae.load_state_dict(
                 torch.load(str(vae_path), map_location=self.device, weights_only=True)
