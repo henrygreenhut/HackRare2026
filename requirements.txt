@@ -1,0 +1,42 @@
+# Core
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+scikit-learn>=1.3
+
+# Deep learning
+torch>=2.1
+torch-geometric>=2.5
+torch-scatter>=2.1
+torch-sparse>=0.6
+
+# Data loading
+obonet>=0.3.1
+lxml>=4.9
+datasets>=2.16
+
+# API
+fastapi>=0.104
+uvicorn>=0.24
+pydantic>=2.5
+httpx>=0.25
+
+# UI
+streamlit>=1.30
+plotly>=5.18
+
+# CLI
+typer>=0.9
+rich>=13.7
+
+# Evaluation
+matplotlib>=3.8
+seaborn>=0.13
+
+# Testing
+pytest>=7.4
+pytest-asyncio>=0.21
+
+# Dev
+black>=23.0
+ruff>=0.1
