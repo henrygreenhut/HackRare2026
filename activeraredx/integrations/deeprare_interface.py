@@ -11,6 +11,7 @@ from typing import List, Dict, Optional
 
 from .deeprare_mock import DeepRareMock, DeepRareRealisticMock
 from .deeprare_live import DeepRareLive
+from .disease_resolver import DiseaseNameResolver
 
 
 class DeepRareInterface:
@@ -41,9 +42,16 @@ class DeepRareInterface:
         if checkpoint_dir:
             self._try_load_gnn_mock(checkpoint_dir, resolver)
 
+        # Build disease name resolver for live mode
+        disease_resolver = DiseaseNameResolver(resolver) if resolver else None
+
         self.live = None
         if live_url:
-            self.live = DeepRareLive(base_url=live_url, api_key=api_key)
+            self.live = DeepRareLive(
+                base_url=live_url,
+                api_key=api_key,
+                disease_resolver=disease_resolver,
+            )
 
         self.use_live = live_url is not None
 
@@ -92,6 +100,7 @@ class DeepRareInterface:
         Get differential diagnosis with automatic fallback.
 
         Priority: live API > GNN cosine mock > Jaccard mock.
+        Live results include raw_reasoning from the DeepRare sidecar.
         """
         if self.use_live and not force_mock and self.live:
             try:
@@ -105,11 +114,14 @@ class DeepRareInterface:
             try:
                 result = await self.gnn_mock.diagnose(observed_phenotypes, top_k)
                 if result.get("differential"):
+                    result["raw_reasoning"] = {}
                     return result
             except Exception:
                 pass
 
-        return await self.jaccard_mock.diagnose(observed_phenotypes, top_k)
+        mock_result = await self.jaccard_mock.diagnose(observed_phenotypes, top_k)
+        mock_result["raw_reasoning"] = {}
+        return mock_result
 
     async def is_live_available(self) -> bool:
         """Check if live DeepRare API is accessible."""

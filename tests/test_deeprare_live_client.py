@@ -39,11 +39,17 @@ class _FakeAsyncClient:
 
 
 def test_live_diagnose_standardizes_fields(monkeypatch):
+    # Simulate the sidecar returning DeepRare's real NL output
     payload = {
-        "differential": [
-            {"omim_id": "OMIM:1", "name": "Disease A", "score": 0.8},
-            {"disease_id": "OMIM:2", "disease_name": "Disease B", "confidence": 0.2},
-        ]
+        "result": {
+            "final_diagnois": (
+                "## **Disease A** (Rank #1/2)\n\n"
+                "**Diagnostic Reasoning:** Strong phenotypic match.\n\n"
+                "## **Disease B** (Rank #2/2)\n\n"
+                "**Diagnostic Reasoning:** Partial overlap.\n"
+            )
+        },
+        "status": "ok",
     }
     fake_client = _FakeAsyncClient(post_response=_FakeResponse(payload=payload))
     monkeypatch.setattr(
@@ -51,13 +57,15 @@ def test_live_diagnose_standardizes_fields(monkeypatch):
         lambda timeout: fake_client,
     )
 
-    client = DeepRareLive(base_url="http://localhost:8080")
+    client = DeepRareLive(base_url="http://localhost:8090")
     result = asyncio.run(client.diagnose(["HP:0001382"], top_k=5))
 
     assert result["source"] == "deeprare_live"
-    assert result["differential"][0]["disease_id"] == "OMIM:1"
+    assert len(result["differential"]) == 2
     assert result["differential"][0]["disease_name"] == "Disease A"
+    assert result["differential"][1]["disease_name"] == "Disease B"
     assert isinstance(result["differential"][0]["confidence"], float)
+    assert result["differential"][0]["confidence"] > result["differential"][1]["confidence"]
 
 
 def test_live_diagnose_http_error_returns_error_payload(monkeypatch):

@@ -28,6 +28,7 @@ class DiseaseCandidate(BaseModel):
     disease_name: str = ""
     confidence: float
     matching_phenotypes: List[str] = Field(default_factory=list)
+    reasoning: str = ""
 
 
 class NextStep(BaseModel):
@@ -124,6 +125,7 @@ class RecommendedProtocol(BaseModel):
 class AnalysisResponse(BaseModel):
     patient_id: str
     deeprare_differential: List[DiseaseCandidate]
+    deeprare_reasoning: Optional[Dict[str, str]] = None
     fused_differential: List[FusedDisease] = Field(default_factory=list)
     vae_disease_posteriors: Dict[str, float] = Field(default_factory=dict)
     fusion_metadata: Optional[FusionMetadata] = None

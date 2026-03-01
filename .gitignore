@@ -1,9 +1,7 @@
-<<<<<<< HEAD
+# DeepRare (cloned repo + database)
 DeepRare/
 database/
-.venv/
-__pycache__/
-=======
+
 # Python
 __pycache__/
 *.py[cod]
@@ -56,4 +54,3 @@ Thumbs.db
 evaluation/results/*.json
 evaluation/results/*.png
 evaluation/results/*.csv
->>>>>>> 9d7200ee9837c0bdbb71fe07aecc3b9e02a80580

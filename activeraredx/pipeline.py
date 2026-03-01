@@ -7,6 +7,8 @@ Loads all models and modules, runs the full ActiveRareDx analysis.
 import copy
 import json
 import logging
+import os
+
 
 import torch
 import torch.nn.functional as F
@@ -200,10 +202,13 @@ class ActiveRareDxPipeline:
         self.dual_ig = DualInformationGainEngine(self.vae, self.bayesian_ig, alpha=ig_alpha)
         self.wwcmm = WhatWouldChangeMindGenerator(self.vae, self.phenotype_resolver)
 
-        # DeepRare interface (auto-selects GNN cosine mock if embeddings exist)
+        # DeepRare interface — uses live sidecar when DEEPRARE_URL is set,
+        # auto-selects GNN cosine mock if embeddings exist
+        deeprare_url = os.environ.get("DEEPRARE_URL")
         self.deeprare = DeepRareInterface(
             mock_path=str(data_path / "rarebench"),
             hpoa_path=hpoa_path,
+            live_url=deeprare_url,
             resolver=self.phenotype_resolver,
             checkpoint_dir=checkpoint_dir,
         )
@@ -261,11 +266,13 @@ class ActiveRareDxPipeline:
         negated = request.get("negated_phenotypes", [])
 
         # Step 1: Get differential
+        deeprare_reasoning = {}
         if request.get("deeprare_differential"):
             differential = request["deeprare_differential"]
         else:
             dr_result = await self.deeprare.diagnose(observed)
             differential = dr_result["differential"]
+            deeprare_reasoning = dr_result.get("raw_reasoning", {})
 
         # Step 2: Resolve phenotype profiles
         profiles = self.phenotype_resolver.resolve(differential, set(observed), set(negated))
@@ -462,6 +469,7 @@ class ActiveRareDxPipeline:
         return {
             "patient_id": request.get("patient_id", "unknown"),
             "deeprare_differential": differential,
+            "deeprare_reasoning": deeprare_reasoning or None,
             "fused_differential": fused_differential,
             "vae_disease_posteriors": {
                 self.phenotype_resolver.idx_to_disease.get(i, f"disease_{i}"): float(p)

@@ -56,12 +56,14 @@ def _make_boundary_pipeline():
     pipe.cost_sensitivity = 0.3
     pipe.phenotype_resolver = _ResolverBoundaryStub()
     pipe.phenotype_embeddings = torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float32)
+    pipe._gnn_embed_dim = 2
     pipe.vae = _AssertingVAE(expected_embed_dim=2)
     pipe.deeprare = SimpleNamespace(diagnose=AsyncMock(return_value={
         "differential": [
             {"disease_id": "OMIM:100100", "confidence": 0.6},
             {"disease_id": "OMIM:200200", "confidence": 0.4},
-        ]
+        ],
+        "raw_reasoning": {},
     }))
     pipe.re_computer = SimpleNamespace(compute=MagicMock(return_value={
         "reconstruction_entropy": 0.28,
