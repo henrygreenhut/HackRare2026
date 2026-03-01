@@ -289,10 +289,11 @@ class ActiveRareDxPipeline:
         }
 
         # Step 10: Reanalysis check
+        prior_test = request.get("prior_genetic_test") or {}
         reanalysis = self.reanalysis.check_reanalysis(
             differential=differential,
-            prior_test_date=request.get("prior_genetic_test", {}).get("date"),
-            prior_test_type=request.get("prior_genetic_test", {}).get("type"),
+            prior_test_date=prior_test.get("date"),
+            prior_test_type=prior_test.get("type"),
         )
 
         # Step 11: WWCMM
