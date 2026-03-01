@@ -1,3 +1,6 @@
+# Secrets
+.env
+
 # DeepRare (cloned repo + database)
 DeepRare/
 database/

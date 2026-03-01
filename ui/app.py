@@ -5,6 +5,15 @@ Provides an interactive interface for patient analysis with tabs for
 next steps, equity dashboard, WWCMM, and model info.
 """
 
+import sys
+from pathlib import Path
+
+# Ensure project root is on sys.path so "ui.components" resolves
+# regardless of where streamlit is launched from.
+_project_root = str(Path(__file__).resolve().parent.parent)
+if _project_root not in sys.path:
+    sys.path.insert(0, _project_root)
+
 import streamlit as st
 import httpx
 import json
@@ -89,7 +98,7 @@ if analyze_button:
             response = httpx.post(
                 f"{API_URL}/api/analyze",
                 json=request_body,
-                timeout=60.0,
+                timeout=300.0,
             )
             response.raise_for_status()
             result = response.json()
@@ -121,11 +130,26 @@ if analyze_button:
 
         st.subheader("Differential Diagnosis")
         differential = result.get("deeprare_differential", [])
+        deeprare_reasoning = result.get("deeprare_reasoning") or {}
         for i, d in enumerate(differential[:5]):
-            st.markdown(
-                f"{i+1}. **{d.get('disease_name', d.get('disease_id', ''))}** "
-                f"(conf: {d.get('confidence', 0):.3f})"
-            )
+            disease_name = d.get("disease_name", d.get("disease_id", ""))
+            conf = d.get("confidence", 0)
+            reasoning = d.get("reasoning") or deeprare_reasoning.get(disease_name, "")
+
+            with st.expander(
+                f"#{i+1}  {disease_name}  —  {conf:.1%} confidence",
+                expanded=(i == 0),
+            ):
+                col_id, col_conf = st.columns([3, 1])
+                with col_id:
+                    st.caption(f"ID: `{d.get('disease_id', 'N/A')}`")
+                with col_conf:
+                    st.metric("Confidence", f"{conf:.1%}")
+                if reasoning:
+                    st.markdown("**Diagnostic Reasoning**")
+                    st.markdown(reasoning)
+                else:
+                    st.caption("No reasoning available (mock mode)")
 
         st.subheader("Next Best Steps")
         render_step_list(result.get("next_best_steps", []))
@@ -168,7 +192,7 @@ if analyze_button:
                         step_resp = httpx.post(
                             f"{API_URL}/api/step",
                             json=step_body,
-                            timeout=60.0,
+                            timeout=300.0,
                         )
                         step_resp.raise_for_status()
                         step_result = step_resp.json()
