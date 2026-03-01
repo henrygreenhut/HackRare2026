@@ -1,4 +1,4 @@
-.PHONY: setup download train serve-api serve-ui test evaluate lint clean
+.PHONY: setup download train serve-api serve-ui test evaluate lint clean setup-deeprare serve-deeprare
 
 setup:
 	python -m venv venv && source venv/bin/activate && pip install -r requirements.txt
@@ -42,6 +42,15 @@ clean:
 	find . -type d -name __pycache__ -exec rm -rf {} +
 	find . -type f -name "*.pyc" -delete
 	rm -rf build/ dist/ *.egg-info/
+
+setup-deeprare:
+	@echo "Cloning DeepRare repo..."
+	test -d DeepRare || git clone https://github.com/MAGIC-AI4Med/DeepRare.git
+	@echo "Downloading DeepRare database (this may take a while)..."
+	huggingface-cli download Angelakeke/DeepRare --repo-type=dataset --local-dir ./DeepRare/database
+
+serve-deeprare:
+	cd deeprare_sidecar && uvicorn app:app --host 0.0.0.0 --port 8090 --reload
 
 analyze:
 	python -m cli.main analyze --hpo HP:0001382,HP:0000974,HP:0001519 --confidence 0.90

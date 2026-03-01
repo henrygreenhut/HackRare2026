@@ -2,20 +2,21 @@
 DeepRare Unified Interface.
 
 Provides a single interface that routes to mock or live DeepRare
-with automatic fallback.
+with automatic fallback. Passes through raw reasoning from live results.
 """
 
 from typing import List, Dict, Optional
 
 from .deeprare_mock import DeepRareMock
 from .deeprare_live import DeepRareLive
+from .disease_resolver import DiseaseNameResolver
 
 
 class DeepRareInterface:
     """
     Unified interface for DeepRare with automatic fallback.
 
-    Tries live API first (if configured), falls back to mock.
+    Tries live sidecar first (if configured), falls back to mock.
     """
 
     def __init__(
@@ -32,9 +33,16 @@ class DeepRareInterface:
             rarebench_path=mock_path,
         )
 
+        # Build disease name resolver for live mode
+        disease_resolver = DiseaseNameResolver(resolver) if resolver else None
+
         self.live = None
         if live_url:
-            self.live = DeepRareLive(base_url=live_url, api_key=api_key)
+            self.live = DeepRareLive(
+                base_url=live_url,
+                api_key=api_key,
+                disease_resolver=disease_resolver,
+            )
 
         self.use_live = live_url is not None
 
@@ -48,7 +56,8 @@ class DeepRareInterface:
         Get differential diagnosis, with automatic fallback.
 
         Tries live DeepRare first if configured and not force_mock,
-        falls back to mock on failure.
+        falls back to mock on failure. Passes through raw_reasoning
+        from live results.
         """
         if self.use_live and not force_mock and self.live:
             try:
@@ -58,10 +67,12 @@ class DeepRareInterface:
             except Exception:
                 pass
 
-        return await self.mock.diagnose(observed_phenotypes, top_k)
+        mock_result = await self.mock.diagnose(observed_phenotypes, top_k)
+        mock_result["raw_reasoning"] = {}
+        return mock_result
 
     async def is_live_available(self) -> bool:
-        """Check if live DeepRare API is accessible."""
+        """Check if live DeepRare sidecar is accessible."""
         if self.live:
             return await self.live.health_check()
         return False

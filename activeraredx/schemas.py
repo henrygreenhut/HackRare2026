@@ -28,6 +28,7 @@ class DiseaseCandidate(BaseModel):
     disease_name: str = ""
     confidence: float
     matching_phenotypes: List[str] = Field(default_factory=list)
+    reasoning: str = ""
 
 
 class NextStep(BaseModel):
@@ -96,6 +97,7 @@ class ModelMetadata(BaseModel):
 class AnalysisResponse(BaseModel):
     patient_id: str
     deeprare_differential: List[DiseaseCandidate]
+    deeprare_reasoning: Optional[Dict[str, str]] = None
     vae_disease_posteriors: Dict[str, float] = Field(default_factory=dict)
     prediction_set: PredictionSet
     diagnostic_entropy: DiagnosticEntropy
