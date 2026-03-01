@@ -37,6 +37,9 @@ seaborn>=0.13
 pytest>=7.4
 pytest-asyncio>=0.21
 
+# Experiment tracking
+wandb>=0.16
+
 # Dev
 black>=23.0
 ruff>=0.1

@@ -28,6 +28,7 @@ class SyntheticPatientGenerator:
         n_patients_per_disease: int = 20,
         mask_ratio_range: Tuple[float, float] = (0.3, 0.7),
         seed: int = 42,
+        phenotype_to_idx: Optional[Dict[str, int]] = None,
     ):
         self.disease_phenotype_map = disease_phenotype_map
         self.min_phenotypes = min_phenotypes
@@ -36,12 +37,16 @@ class SyntheticPatientGenerator:
         self.mask_ratio_range = mask_ratio_range
         self.rng = np.random.default_rng(seed)
 
-        all_phenotypes = set()
-        for phenos in disease_phenotype_map.values():
-            all_phenotypes.update(phenos.keys())
-        self.all_phenotypes = sorted(all_phenotypes)
-        self.phenotype_to_idx = {p: i for i, p in enumerate(self.all_phenotypes)}
-        self.n_phenotypes = len(self.all_phenotypes)
+        if phenotype_to_idx is not None:
+            self.phenotype_to_idx = phenotype_to_idx
+            self.all_phenotypes = sorted(phenotype_to_idx.keys())
+        else:
+            all_phenotypes = set()
+            for phenos in disease_phenotype_map.values():
+                all_phenotypes.update(phenos.keys())
+            self.all_phenotypes = sorted(all_phenotypes)
+            self.phenotype_to_idx = {p: i for i, p in enumerate(self.all_phenotypes)}
+        self.n_phenotypes = len(self.phenotype_to_idx)
 
     def generate(self) -> List[Dict]:
         """Generate all synthetic patients."""
@@ -85,26 +90,11 @@ class SyntheticPatientGenerator:
         observed = [true_phenotypes[i] for i in indices[:n_to_keep]]
         masked = [true_phenotypes[i] for i in indices[n_to_keep:]]
 
-        true_vec = np.zeros(self.n_phenotypes, dtype=np.float32)
-        obs_vec = np.zeros(self.n_phenotypes, dtype=np.float32)
-        mask_vec = np.zeros(self.n_phenotypes, dtype=np.float32)
-
-        for p in true_phenotypes:
-            if p in self.phenotype_to_idx:
-                true_vec[self.phenotype_to_idx[p]] = 1.0
-        for p in observed:
-            if p in self.phenotype_to_idx:
-                obs_vec[self.phenotype_to_idx[p]] = 1.0
-                mask_vec[self.phenotype_to_idx[p]] = 1.0
-
         return {
             "disease_id": disease_id,
             "true_phenotypes": true_phenotypes,
             "observed_phenotypes": observed,
             "masked_phenotypes": masked,
-            "true_vector": true_vec,
-            "observed_vector": obs_vec,
-            "mask_vector": mask_vec,
         }
 
     def generate_degraded_copies(
