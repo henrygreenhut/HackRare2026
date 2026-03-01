@@ -78,6 +78,93 @@ class TestPartialVAE:
         assert "information_gain" in ig
         assert ig["information_gain"] >= 0
 
+    def test_information_gain_weighting_uses_p_positive(self, monkeypatch):
+        emb = torch.randn(1, 3, 16)
+        val = torch.ones(1, 3, 1)
+        mask = torch.ones(1, 3)
+        candidate = torch.randn(1, 1, 16)
+        candidate_idx = 7
+
+        monkeypatch.setattr(
+            self.vae,
+            "encode",
+            lambda *_args, **_kwargs: (torch.zeros(1, 8), torch.zeros(1, 8)),
+        )
+        monkeypatch.setattr(
+            self.vae,
+            "reparameterize",
+            lambda mu, _logvar: torch.zeros_like(mu),
+        )
+
+        def fake_decode(z):
+            k = z.shape[0]
+            probs = torch.zeros(k, 1, 100)
+            probs[:, 0, candidate_idx] = 0.9
+            return probs
+
+        monkeypatch.setattr(self.vae, "decode_phenotypes", fake_decode)
+
+        call_count = {"n": 0}
+
+        def fake_kl(*_args, **_kwargs):
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                return torch.tensor([2.0])
+            return torch.tensor([0.1])
+
+        monkeypatch.setattr(self.vae, "_kl_divergence", fake_kl)
+
+        out = self.vae.compute_information_gain(
+            emb,
+            val,
+            mask,
+            candidate,
+            candidate_phenotype_index=candidate_idx,
+            n_mc_samples=10,
+        )
+        assert out["p_positive"] == pytest.approx(0.9, abs=1e-6)
+        assert out["information_gain"] == pytest.approx(1.81, abs=1e-6)
+        assert out["information_gain"] != pytest.approx(1.05, abs=1e-6)
+
+    def test_information_gain_mc_probability_estimate(self, monkeypatch):
+        emb = torch.randn(1, 3, 16)
+        val = torch.ones(1, 3, 1)
+        mask = torch.ones(1, 3)
+        candidate = torch.randn(1, 1, 16)
+        candidate_idx = 2
+
+        monkeypatch.setattr(
+            self.vae,
+            "encode",
+            lambda *_args, **_kwargs: (torch.zeros(1, 8), torch.zeros(1, 8)),
+        )
+        monkeypatch.setattr(
+            self.vae,
+            "reparameterize",
+            lambda mu, _logvar: torch.zeros_like(mu),
+        )
+
+        def fake_decode(z):
+            k = z.shape[0]
+            probs = torch.zeros(k, 1, 100)
+            probs[:, 0, candidate_idx] = torch.linspace(0.1, 1.0, steps=k)
+            return probs
+
+        monkeypatch.setattr(self.vae, "decode_phenotypes", fake_decode)
+        monkeypatch.setattr(self.vae, "_kl_divergence", lambda *_args, **_kwargs: torch.tensor([1.0]))
+
+        out = self.vae.compute_information_gain(
+            emb,
+            val,
+            mask,
+            candidate,
+            candidate_phenotype_index=candidate_idx,
+            n_mc_samples=10,
+        )
+
+        assert out["p_positive"] == pytest.approx(0.55, abs=1e-6)
+        assert out["p_negative"] == pytest.approx(0.45, abs=1e-6)
+
     def test_phenotype_probs_in_range(self):
         emb = torch.randn(1, 3, 16)
         val = torch.ones(1, 3, 1)

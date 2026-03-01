@@ -5,6 +5,8 @@ Loads all models and modules, runs the full ActiveRareDx analysis.
 """
 
 import copy
+import json
+import logging
 
 import torch
 import torch.nn.functional as F
@@ -26,6 +28,28 @@ from .modules.change_mind import WhatWouldChangeMindGenerator
 from .modules.equity_engine import ReconstructionEntropyComputer
 from .modules.equity_steering import EquityAwareAcquisitionSteerer
 from .integrations.deeprare_interface import DeepRareInterface
+
+log = logging.getLogger(__name__)
+
+
+def _load_temperature_from_checkpoint(ckpt_path: Path) -> float:
+    """Load persisted temperature scaling factor, defaulting to 1.0."""
+    temp_path = ckpt_path / "temperature_scaling.json"
+    if not temp_path.exists():
+        return 1.0
+    try:
+        with open(temp_path) as f:
+            payload = json.load(f)
+        temperature = float(payload.get("temperature", 1.0))
+        if not np.isfinite(temperature) or temperature <= 0:
+            raise ValueError(f"Invalid temperature value: {temperature}")
+        return temperature
+    except Exception as e:
+        log.warning(
+            "Failed to load temperature scaling from %s (%s); using 1.0",
+            temp_path, e,
+        )
+        return 1.0
 
 
 class ActiveRareDxPipeline:
@@ -51,9 +75,11 @@ class ActiveRareDxPipeline:
         self.device = torch.device(device)
         self.cost_sensitivity = cost_sensitivity
         self._models_loaded = False
+        self.vae_temperature = 1.0
 
         data_path = Path(data_dir)
         ckpt_path = Path(checkpoint_dir)
+        self.vae_temperature = _load_temperature_from_checkpoint(ckpt_path)
 
         # Load phenotype resolver
         hpoa_path = str(data_path / "phenotype.hpoa")
@@ -254,8 +280,15 @@ class ActiveRareDxPipeline:
         if obs_indices:
             obs_embeddings = self.phenotype_embeddings[obs_indices].unsqueeze(0).to(self.device)
         else:
+            fallback_dim = int(
+                getattr(
+                    self,
+                    "_gnn_embed_dim",
+                    getattr(self.config.model, "gnn_out_channels", self.phenotype_embeddings.shape[1]),
+                )
+            )
             obs_embeddings = torch.randn(
-                1, 1, self._gnn_embed_dim
+                1, 1, fallback_dim
             ).to(self.device)
             obs_indices = [0]
 
@@ -264,7 +297,9 @@ class ActiveRareDxPipeline:
 
         with torch.no_grad():
             vae_outputs = self.vae(obs_embeddings, obs_values, obs_mask)
-            disease_logits = vae_outputs["disease_logits"]
+            disease_logits = vae_outputs["disease_logits"] / max(
+                float(getattr(self, "vae_temperature", 1.0)), 1e-6
+            )
             disease_probs = F.softmax(disease_logits, dim=-1).squeeze(0).cpu().numpy()
             phenotype_probs = vae_outputs["phenotype_recon"].squeeze(0).cpu()
 

@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
-from typing import Tuple
+from typing import Optional, Tuple
 
 
 class PointNetEncoder(nn.Module):
@@ -205,7 +205,8 @@ class PartialVAE(nn.Module):
         phenotype_values: torch.Tensor,
         mask: torch.Tensor,
         candidate_phenotype_embedding: torch.Tensor,
-        n_mc_samples: int = 50,
+        candidate_phenotype_index: Optional[int] = None,
+        n_mc_samples: int = 10,
     ) -> dict:
         """
         Compute the expected information gain from observing a new phenotype.
@@ -230,17 +231,26 @@ class PartialVAE(nn.Module):
             )
             mu_neg, logvar_neg = self.encode(emb_pos, val_neg, mask_pos)
 
-            z_samples = torch.stack(
-                [self.reparameterize(mu_0, logvar_0) for _ in range(n_mc_samples)]
-            )
-            p_positive = self.decode_phenotypes(z_samples).mean(dim=0)  # noqa: F841
+            p_positive = 0.5
+            if candidate_phenotype_index is not None:
+                z_samples = torch.stack(
+                    [self.reparameterize(mu_0, logvar_0) for _ in range(n_mc_samples)]
+                )
+                candidate_probs = self.decode_phenotypes(z_samples)[
+                    :, 0, candidate_phenotype_index
+                ]
+                p_positive = float(candidate_probs.mean().item())
+                p_positive = float(np.clip(p_positive, 1e-6, 1 - 1e-6))
 
             kl_pos = self._kl_divergence(mu_pos, logvar_pos, mu_0, logvar_0)
             kl_neg = self._kl_divergence(mu_neg, logvar_neg, mu_0, logvar_0)
-            ig = 0.5 * (kl_pos + kl_neg)
+            p_negative = 1.0 - p_positive
+            ig = p_positive * kl_pos + p_negative * kl_neg
 
         return {
             "information_gain": ig.item(),
+            "p_positive": p_positive,
+            "p_negative": p_negative,
             "kl_if_positive": kl_pos.item(),
             "kl_if_negative": kl_neg.item(),
         }
@@ -279,7 +289,11 @@ class PartialVAE(nn.Module):
                     continue
                 candidate_emb = all_phenotype_embeddings[j].unsqueeze(0).unsqueeze(0)
                 ig_result = self.compute_information_gain(
-                    phenotype_gnn_embeddings, phenotype_values, mask, candidate_emb
+                    phenotype_gnn_embeddings=phenotype_gnn_embeddings,
+                    phenotype_values=phenotype_values,
+                    mask=mask,
+                    candidate_phenotype_embedding=candidate_emb,
+                    candidate_phenotype_index=j,
                 )
                 ig_result["phenotype_index"] = j
                 results.append(ig_result)

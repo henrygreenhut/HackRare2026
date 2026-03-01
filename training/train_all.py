@@ -18,6 +18,7 @@ import json
 import logging
 import random
 import time
+from datetime import datetime, timezone
 import torch
 import torch.nn.functional as F
 import numpy as np
@@ -172,6 +173,161 @@ def _generate_vae_patients(disease_pheno_map, seed=43, phenotype_to_idx=None):
 
 
 # ---------------------------------------------------------------------------
+# JSON / calibration helpers
+# ---------------------------------------------------------------------------
+
+def _write_json_atomic(path: Path, payload: dict):
+    """Write JSON atomically to avoid partially written files on crashes."""
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp_path, "w") as f:
+        json.dump(payload, f, indent=2)
+    tmp_path.replace(path)
+
+
+def collect_calibration_logits_labels(
+    vae,
+    calibration_cases: list,
+    phenotype_embeddings: torch.Tensor,
+    phenotype_to_idx: dict,
+    device,
+):
+    """Collect raw disease logits and labels for calibration cases."""
+    all_logits = []
+    all_labels = []
+
+    vae.eval()
+    with torch.no_grad():
+        for case in calibration_cases:
+            obs_indices = [
+                phenotype_to_idx[p]
+                for p in case["hpo_terms"]
+                if p in phenotype_to_idx
+            ]
+            if not obs_indices:
+                continue
+
+            obs_emb = phenotype_embeddings[obs_indices].unsqueeze(0).to(device)
+            obs_val = torch.ones(1, len(obs_indices), 1).to(device)
+            obs_mask = torch.ones(1, len(obs_indices)).to(device)
+
+            outputs = vae(obs_emb, obs_val, obs_mask)
+            all_logits.append(outputs["disease_logits"].squeeze(0).detach().cpu())
+            all_labels.append(int(case["true_disease_index"]))
+
+    if not all_logits:
+        return torch.empty(0, 0), torch.empty(0, dtype=torch.long)
+
+    return torch.stack(all_logits), torch.tensor(all_labels, dtype=torch.long)
+
+
+def _compute_calibration_metrics(
+    logits: torch.Tensor,
+    labels: torch.Tensor,
+    n_bins: int = 10,
+) -> dict:
+    """Compute ECE + recall@k metrics from logits/labels."""
+    if logits.numel() == 0 or labels.numel() == 0:
+        return {
+            "ece": 0.0,
+            "recall_at_1": 0.0,
+            "recall_at_5": 0.0,
+            "n_cases": 0,
+            "warning": False,
+            "abort": False,
+        }
+
+    probs = F.softmax(logits, dim=-1).cpu().numpy()
+    labels_np = labels.cpu().numpy()
+
+    top1_conf = probs.max(axis=1)
+    top1_correct = (probs.argmax(axis=1) == labels_np).astype(float)
+
+    bins = np.linspace(0, 1, n_bins + 1)
+    ece = 0.0
+    for i in range(n_bins):
+        in_bin = (top1_conf >= bins[i]) & (top1_conf < bins[i + 1])
+        if in_bin.sum() > 0:
+            acc = top1_correct[in_bin].mean()
+            conf = top1_conf[in_bin].mean()
+            ece += (in_bin.sum() / len(labels_np)) * abs(acc - conf)
+
+    recall_at_1 = float(top1_correct.mean())
+    recall_at_5 = float(np.mean([
+        labels_np[i] in np.argsort(-probs[i])[:5]
+        for i in range(len(labels_np))
+    ]))
+    ece_val = float(ece)
+
+    return {
+        "ece": ece_val,
+        "recall_at_1": recall_at_1,
+        "recall_at_5": recall_at_5,
+        "n_cases": int(len(labels_np)),
+        "warning": bool(ece_val > 0.15),
+        "abort": bool(ece_val > 0.25),
+    }
+
+
+def fit_temperature_scaling(
+    logits: torch.Tensor,
+    labels: torch.Tensor,
+    n_bins: int = 10,
+    max_iter: int = 50,
+) -> dict:
+    """
+    Fit a single temperature scalar by minimizing NLL on calibration logits.
+    """
+    if logits.numel() == 0 or labels.numel() == 0:
+        return {
+            "temperature": 1.0,
+            "n_cases": 0,
+            "nll_before": 0.0,
+            "nll_after": 0.0,
+            "ece_before": 0.0,
+            "ece_after": 0.0,
+            "fit_timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+    logits = logits.detach().float().cpu()
+    labels = labels.detach().long().cpu()
+    criterion = torch.nn.CrossEntropyLoss()
+
+    nll_before = float(criterion(logits, labels).item())
+    metrics_before = _compute_calibration_metrics(logits, labels, n_bins=n_bins)
+
+    log_temperature = torch.zeros(1, requires_grad=True)
+    optimizer = torch.optim.LBFGS(
+        [log_temperature], lr=0.1, max_iter=max_iter, line_search_fn="strong_wolfe"
+    )
+
+    def closure():
+        optimizer.zero_grad()
+        temp = torch.exp(log_temperature).clamp_min(1e-6)
+        loss = criterion(logits / temp, labels)
+        loss.backward()
+        return loss
+
+    optimizer.step(closure)
+
+    temperature = float(torch.exp(log_temperature.detach()).item())
+    if not np.isfinite(temperature) or temperature <= 0:
+        temperature = 1.0
+
+    nll_after = float(criterion(logits / temperature, labels).item())
+    metrics_after = _compute_calibration_metrics(logits / temperature, labels, n_bins=n_bins)
+
+    return {
+        "temperature": float(temperature),
+        "n_cases": int(labels.numel()),
+        "nll_before": nll_before,
+        "nll_after": nll_after,
+        "ece_before": float(metrics_before["ece"]),
+        "ece_after": float(metrics_after["ece"]),
+        "fit_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+# ---------------------------------------------------------------------------
 # GNN validation
 # ---------------------------------------------------------------------------
 
@@ -238,74 +394,35 @@ def audit_vae_calibration(
     phenotype_to_idx: dict,
     device,
     n_bins: int = 10,
+    precomputed_logits: torch.Tensor = None,
+    precomputed_labels: torch.Tensor = None,
 ) -> dict:
     """
     Pre-calibration sanity check computing Expected Calibration Error (ECE)
     of VAE disease posteriors on the calibration set.
     """
-    all_probs = []
-    all_labels = []
+    if precomputed_logits is None or precomputed_labels is None:
+        logits, labels = collect_calibration_logits_labels(
+            vae=vae,
+            calibration_cases=calibration_cases,
+            phenotype_embeddings=phenotype_embeddings,
+            phenotype_to_idx=phenotype_to_idx,
+            device=device,
+        )
+    else:
+        logits, labels = precomputed_logits, precomputed_labels
 
-    vae.eval()
-    with torch.no_grad():
-        for case in calibration_cases:
-            obs_indices = [
-                phenotype_to_idx[p]
-                for p in case["hpo_terms"]
-                if p in phenotype_to_idx
-            ]
-            if not obs_indices:
-                continue
-
-            obs_emb = phenotype_embeddings[obs_indices].unsqueeze(0).to(device)
-            obs_val = torch.ones(1, len(obs_indices), 1).to(device)
-            obs_mask = torch.ones(1, len(obs_indices)).to(device)
-
-            outputs = vae(obs_emb, obs_val, obs_mask)
-            probs = F.softmax(outputs["disease_logits"], dim=-1).squeeze(0).cpu().numpy()
-            all_probs.append(probs)
-            all_labels.append(case["true_disease_index"])
-
-    if not all_probs:
-        return {"ece": 0.0, "recall_at_1": 0.0, "recall_at_5": 0.0,
-                "n_cases": 0, "warning": False, "abort": False}
-
-    all_probs = np.array(all_probs)
-    all_labels = np.array(all_labels)
-
-    top1_conf = all_probs.max(axis=1)
-    top1_correct = (all_probs.argmax(axis=1) == all_labels).astype(float)
-
-    bins = np.linspace(0, 1, n_bins + 1)
-    ece = 0.0
-    for i in range(n_bins):
-        in_bin = (top1_conf >= bins[i]) & (top1_conf < bins[i + 1])
-        if in_bin.sum() > 0:
-            acc = top1_correct[in_bin].mean()
-            conf = top1_conf[in_bin].mean()
-            ece += (in_bin.sum() / len(all_labels)) * abs(acc - conf)
-
-    recall_at_1 = float(top1_correct.mean())
-    recall_at_5 = float(np.mean([
-        all_labels[i] in np.argsort(-all_probs[i])[:5]
-        for i in range(len(all_labels))
-    ]))
-
-    report = {
-        "ece": float(ece),
-        "recall_at_1": recall_at_1,
-        "recall_at_5": recall_at_5,
-        "n_cases": len(all_labels),
-        "warning": ece > 0.15,
-        "abort": ece > 0.25,
-    }
+    report = _compute_calibration_metrics(logits=logits, labels=labels, n_bins=n_bins)
 
     print(f"\n  === VAE Pre-Calibration Audit ===")
-    print(f"  ECE:          {ece:.4f} {'WARNING (>0.15)' if ece > 0.15 else 'OK'}")
-    print(f"  Recall@1:     {recall_at_1:.3f}")
-    print(f"  Recall@5:     {recall_at_5:.3f}")
-    print(f"  N cases:      {len(all_labels)}")
-    if ece > 0.25:
+    print(
+        f"  ECE:          {report['ece']:.4f} "
+        f"{'WARNING (>0.15)' if report['warning'] else 'OK'}"
+    )
+    print(f"  Recall@1:     {report['recall_at_1']:.3f}")
+    print(f"  Recall@5:     {report['recall_at_5']:.3f}")
+    print(f"  N cases:      {report['n_cases']}")
+    if report["abort"]:
         print(f"  ECE > 0.25: VAE is severely miscalibrated on calibration data.")
         print(f"     Consider: (a) temperature scaling on VAE logits, or")
         print(f"               (b) increasing VAE disease_weight in training, or")
@@ -612,44 +729,59 @@ def phase_evaluate(args):
             ),
         })
 
-    # --- Calibration audit ---
+    # --- Fit temperature scaling first (always) ---
     print("-" * 40)
-    print("VAE Pre-Calibration Audit")
+    print("Temperature Scaling Fit")
     print("-" * 40)
-    audit_report = audit_vae_calibration(
+    raw_logits, raw_labels = collect_calibration_logits_labels(
         vae=vae,
         calibration_cases=calibration_cases,
         phenotype_embeddings=phenotype_embeddings,
         phenotype_to_idx=meta["phenotype_to_idx"],
         device=device,
     )
+    temp_report = fit_temperature_scaling(raw_logits, raw_labels, n_bins=10)
+    temperature = temp_report["temperature"]
+    print(
+        f"  temperature={temperature:.4f}, "
+        f"NLL {temp_report['nll_before']:.4f}->{temp_report['nll_after']:.4f}, "
+        f"ECE {temp_report['ece_before']:.4f}->{temp_report['ece_after']:.4f}"
+    )
+
+    temp_path = Path(args.output_dir) / "temperature_scaling.json"
+    _write_json_atomic(temp_path, temp_report)
+    print(f"  Temperature report saved to {temp_path}")
+
+    vae_for_eval = TemperatureScaledVAE(vae, temperature=temperature).to(device)
+    scaled_logits = raw_logits / max(float(temperature), 1e-6)
+
+    # --- Calibration audit ---
+    print("-" * 40)
+    print("VAE Pre-Calibration Audit")
+    print("-" * 40)
+    audit_report = audit_vae_calibration(
+        vae=vae_for_eval,
+        calibration_cases=calibration_cases,
+        phenotype_embeddings=phenotype_embeddings,
+        phenotype_to_idx=meta["phenotype_to_idx"],
+        device=device,
+        precomputed_logits=scaled_logits,
+        precomputed_labels=raw_labels,
+    )
+    audit_report["ece_pre_temperature"] = float(temp_report["ece_before"])
+    audit_report["temperature"] = float(temperature)
 
     audit_path = Path(args.output_dir) / "calibration_audit.json"
-    with open(str(audit_path), "w") as f:
-        json.dump(audit_report, f, indent=2)
+    _write_json_atomic(audit_path, audit_report)
     print(f"  Audit saved to {audit_path}")
-
-    if audit_report["abort"]:
-        print("  Applying temperature scaling to improve calibration...")
-        vae = TemperatureScaledVAE(vae, temperature=1.5)
-        vae.to(device)
-
-        post_audit = audit_vae_calibration(
-            vae=vae,
-            calibration_cases=calibration_cases,
-            phenotype_embeddings=phenotype_embeddings,
-            phenotype_to_idx=meta["phenotype_to_idx"],
-            device=device,
-        )
-        audit_report["post_temperature_scaling"] = post_audit
-        with open(str(audit_path), "w") as f:
-            json.dump(audit_report, f, indent=2)
 
     _wandb_log({
         "audit/ece": audit_report["ece"],
+        "audit/ece_pre_temperature": audit_report["ece_pre_temperature"],
         "audit/recall_at_1": audit_report["recall_at_1"],
         "audit/recall_at_5": audit_report["recall_at_5"],
         "audit/warning": audit_report["warning"],
+        "audit/temperature": temperature,
     })
 
     # --- Conformal calibration ---
@@ -657,7 +789,7 @@ def phase_evaluate(args):
     print("Group-Conditional Conformal Calibration")
     print("-" * 40)
     calibrate_conformal(
-        vae=vae,
+        vae=vae_for_eval,
         calibration_cases=calibration_cases,
         phenotype_embeddings=phenotype_embeddings,
         phenotype_to_idx=meta["phenotype_to_idx"],
@@ -666,7 +798,7 @@ def phase_evaluate(args):
     )
 
     print(f"\nPHASE 4 complete. Outputs in {args.output_dir}/:")
-    print(f"  calibration_audit.json, conformal_params.pkl")
+    print(f"  calibration_audit.json, temperature_scaling.json, conformal_params.pkl")
 
 
 def phase_gnn_frozen(args):
