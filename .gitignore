@@ -1,10 +1,4 @@
-<<<<<<< HEAD
-DeepRare/
-database/
-.venv/
-__pycache__/
-=======
-# Python
+﻿# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -17,6 +11,16 @@ build/
 venv/
 .venv/
 env/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
 
 # Data (large files)
 data/phenotype.hpoa
@@ -38,22 +42,19 @@ checkpoints/
 logs/
 *.log
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Jupyter
-.ipynb_checkpoints/
-
-# Evaluation results (regenerable)
+# Evaluation outputs (regenerable)
 evaluation/results/*.json
 evaluation/results/*.png
 evaluation/results/*.csv
->>>>>>> 9d7200ee9837c0bdbb71fe07aecc3b9e02a80580
+
+# DeepRare runtime artifacts / secrets
+DeepRare/.env
+DeepRare/database/
+DeepRare/dataset/
+DeepRare/result/
+DeepRare/result*/
+DeepRare/exomiser_results/
+DeepRare/exomiser-cli-*/
+DeepRare/__pycache__/
+DeepRare/.pytest_cache/
+DeepRare/.mypy_cache/
