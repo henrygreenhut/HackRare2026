@@ -56,3 +56,5 @@ evaluation/results/*.png
 evaluation/results/*.csv
 
 CLAUDE.md
+._*
+.DS_Store

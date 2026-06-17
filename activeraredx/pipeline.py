@@ -351,6 +351,7 @@ class ActiveRareDxPipeline:
             idx_to_phenotype=self.phenotype_resolver.idx_to_phenotype,
             phenotype_to_idx=self.phenotype_resolver.phenotype_to_idx,
             top_k=20,
+            negated_phenotypes=set(negated),
         )
 
         # Step 6: Map to actions

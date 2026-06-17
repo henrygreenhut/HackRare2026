@@ -48,23 +48,35 @@ class DualInformationGainEngine:
         idx_to_phenotype: Dict[int, str],
         phenotype_to_idx: Dict[str, int],
         top_k: int = 20,
+        negated_phenotypes: Set[str] = None,
     ) -> list:
         """
         Compute blended IG rankings.
 
         Returns list of dicts with both VAE and Bayesian IG scores.
         """
+        if negated_phenotypes is None:
+            negated_phenotypes = set()
+
         # Only compute IG for phenotype indices that the resolver can map
         # to HPO IDs — avoids returning None hpo_ids from indices beyond the
         # resolver's range (e.g. HPOA version drift from training).
         valid_indices = set(idx_to_phenotype.keys())
+
+        # Exclude both observed and negated indices from VAE candidate pool —
+        # negated phenotypes are already confirmed absent, no IG from re-testing.
+        excluded_indices = set(observed_indices)
+        for hpo_id in negated_phenotypes:
+            idx = phenotype_to_idx.get(hpo_id)
+            if idx is not None:
+                excluded_indices.add(idx)
 
         vae_results = self.vae.compute_all_information_gains(
             phenotype_gnn_embeddings,
             phenotype_values,
             mask,
             all_phenotype_embeddings,
-            observed_indices,
+            excluded_indices,
             top_k=top_k * 2,
             valid_indices=valid_indices,
         )
@@ -73,7 +85,7 @@ class DualInformationGainEngine:
             disease_posteriors,
             phenotype_likelihoods,
             observed=set(observed_phenotypes),
-            negated=set(),
+            negated=negated_phenotypes,
         )
 
         vae_lookup = {r["phenotype_index"]: r["information_gain"] for r in vae_results}
