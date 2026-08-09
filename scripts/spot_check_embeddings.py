@@ -176,7 +176,7 @@ def spot_check(checkpoint_dir: str = "checkpoints") -> bool:
         return True
     else:
         print("NO-GO: Embedding space lacks L2 structure. Consider alternatives:")
-        print("  - Use trained GNN from checkpoints/trained_gnn/")
+        print("  - Use checkpoints/gnn_finetuned.pt to regenerate the embeddings")
         print("  - Download SHEPHERD pre-computed embeddings from Harvard Dataverse")
         return False
 

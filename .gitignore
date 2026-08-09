@@ -29,12 +29,6 @@ data/genes_to_phenotypes.txt
 data/rarebench/
 data/shepherd/
 
-# Model checkpoints
-checkpoints/
-*.pt
-*.pkl
-*.pth
-
 # Logs
 logs/
 *.log
@@ -57,3 +51,6 @@ Thumbs.db
 evaluation/results/*.json
 evaluation/results/*.png
 evaluation/results/*.csv
+
+# Experiment tracking
+wandb/
