@@ -1,4 +1,7 @@
-﻿# Python
+# Secrets
+.env
+
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -32,15 +35,12 @@ data/genes_to_phenotypes.txt
 data/rarebench/
 data/shepherd/
 
-# Model checkpoints
-checkpoints/
-*.pt
-*.pkl
-*.pth
-
 # Logs
 logs/
 *.log
+
+# Experiment tracking
+wandb/
 
 # Evaluation outputs (regenerable)
 evaluation/results/*.json
