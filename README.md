@@ -1,90 +1,67 @@
-# ActiveRareDx v2
+<p align="center">
+  <img src="logo.png" alt="CheckMate logo" width="120">
+</p>
 
-**GNN + Partial-VAE decision-support layer for rare disease diagnosis**
+# CheckMate
 
-> *"DeepRare tells you what it could be. ActiveRareDx tells you what to do next."*
+**Winner, 2026 HackRare Genomic Diagnostics track**
 
-ActiveRareDx wraps around DeepRare's rare disease differential diagnosis, using learned phenotype embeddings and information-theoretic active acquisition to recommend the next best diagnostic step with equalized conformal coverage guarantees and equity-aware acquisition steering.
+[HackRare winner profile](https://www.hackrare.org/checkmate-2026) · [Devpost submission](https://devpost.com/software/checkmate-1srq5w)
 
-## Architecture
+CheckMate is an equity-aware decision-support system for rare disease diagnosis. Given a patient's observed Human Phenotype Ontology (HPO) terms, it produces a calibrated disease differential and recommends the next symptom, exam finding, or test that would reduce diagnostic uncertainty the most.
 
-- **Model 1 — GNN Encoder:** SHEPHERD-based heterogeneous GraphSAGE on HPO/gene/disease knowledge graph (100K nodes, 1.7M edges)
-- **Model 2 — Partial VAE:** EDDI-inspired set-encoder VAE for active phenotype acquisition with information gain in latent space
-- **Equity Layer 1:** VAE reconstruction entropy as data-quality score (aleatoric vs. epistemic decomposition)
-- **Equity Layer 2:** Group-conditional conformal prediction (Mondrian RAPS) for equalized coverage
-- **Equity Layer 3:** Equity-aware acquisition steering for under-documented patients
+> DeepRare tells you what it could be. CheckMate tells you what to do next.
 
-## Quick Start
+## How it works
+
+1. **Build a differential.** CheckMate starts from DeepRare output when the service is available and provides local GNN and ontology-based fallback modes.
+2. **Represent uncertainty.** A Partial Variational Autoencoder uses frozen SHEPHERD knowledge-graph embeddings to model incomplete patient records.
+3. **Choose the next action.** The acquisition engine simulates positive and negative findings and ranks unobserved phenotypes by expected information gain.
+4. **Account for access and documentation.** Cost-aware ranking favors accessible observations for sparse records, while group-conditional conformal calibration adjusts diagnostic set sizes by documentation depth.
+
+## Hackathon results
+
+The submitted model was trained for 45 epochs on 226,000 HPOA-derived synthetic patients across 12,971 rare disease classes.
+
+| Metric | Result |
+| --- | ---: |
+| Top-1 disease accuracy | 64.2% |
+| Top-5 disease recall | 82.5% |
+| Expected calibration error | 0.021 |
+| Temperature-scaling factor | 1.39 |
+
+In the synthetic evaluation, group-conditional calibration reduced the coverage disparity between sparsely and well-documented cases from roughly 18 percentage points to about 1 percentage point. See the [winner profile](https://www.hackrare.org/checkmate-2026) and [Devpost write-up](https://devpost.com/software/checkmate-1srq5w) for the full methodology and results.
+
+## Run locally
+
+Requires Python 3.10 or newer.
 
 ```bash
-# Setup
-python -m venv venv && source venv/bin/activate
+git clone https://github.com/henrygreenhut/HackRare2026.git
+cd HackRare2026
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# Download data
 make download
+```
 
-# Training (GPU)
-make train
-# or CPU:
-make train-cpu
+Start the API and UI in separate terminals:
 
-# Start API
+```bash
 make serve-api
-
-# Start UI
 make serve-ui
-
-# CLI
-python -m cli.main analyze --hpo HP:0001382,HP:0000974,HP:0001519 --confidence 0.90
-
-# Evaluate
-make evaluate
-
-# Tests
-make test
 ```
 
-## Project Structure
+The repository includes the submitted CheckMate checkpoints. To run with the external DeepRare service, use `make setup-deeprare` and `make serve-deeprare` before starting the API.
 
-```
-ActiveRareDx/
-├── activeraredx/          # Core Python package
-│   ├── models/            # GNN, Partial VAE, conformal, IG engines
-│   ├── modules/           # Phenotype resolver, action mapper, equity
-│   ├── data/              # KG builder, data loaders
-│   └── integrations/      # DeepRare mock + live interface
-├── training/              # Training scripts + HPC job
-├── api/                   # FastAPI backend
-├── ui/                    # Streamlit frontend
-├── cli/                   # Typer CLI
-├── evaluation/            # RareBench eval + equity demos
-└── tests/                 # Unit + integration tests
-```
+## Repository guide
 
-## Key Results (Expected)
+- `activeraredx/` — model, calibration, acquisition, and pipeline code
+- `api/` and `ui/` — FastAPI backend and Streamlit interface
+- `scripts/` — data preparation, training, and evaluation utilities
+- `checkpoints/` — submitted model artifacts
+- [`MODEL_ARCHITECTURE.md`](MODEL_ARCHITECTURE.md) — detailed technical architecture
 
-| Metric | Target |
-|---|---|
-| VAE Disease Accuracy (Top-1) | >40% |
-| Conformal Coverage (per-group) | >=85% |
-| Coverage Gap (max difference) | <10% |
-| Steps to Diagnosis | <5 |
-| RE-Accuracy Correlation | rho < -0.25 |
+## Team
 
-## Citations
-
-1. Zhao et al., "DeepRare" — *Nature* 2026
-2. Ma et al., "EDDI" — *ICML* 2019
-3. Alsentzer et al., "SHEPHERD" — *npj Digital Medicine* 2025
-4. Angelopoulos et al., "RAPS" — *ICLR* 2021
-5. Vovk et al., "Mondrian Confidence Machines" — *ICML Workshop* 2003
-6. Zhou & Sesia, "Equalized Coverage" — *NeurIPS* 2024
-
-## License
-
-MIT
-
----
-
-*HackRare 2026 | Genomic Diagnostics Track | February 28-March 1*
+Built at Brown University by Sanil Desai, Henry Greenhut, and Akshay Vakharia for HackRare 2026.
