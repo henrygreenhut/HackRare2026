@@ -1,0 +1,24 @@
+{
+  "mode": "frozen",
+  "gnn_hparams": {
+    "nfeat": 2048,
+    "hidden": 256,
+    "output": 128,
+    "n_heads": 4,
+    "dropout": 0.3
+  },
+  "gnn_out_dim": 512,
+  "gnn_params": 79931392,
+  "forward_time_s": 0.9,
+  "n_nodes": 32360,
+  "n_edges": 575832,
+  "phenotype_embedding_shape": [
+    19389,
+    512
+  ],
+  "disease_embedding_shape": [
+    12971,
+    512
+  ],
+  "note": "No training \u2014 embeddings from SHEPHERD pretrained conv weights with random node features propagated through the KG."
+}

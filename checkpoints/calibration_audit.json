@@ -1,0 +1,10 @@
+{
+  "ece": 0.02129389671164031,
+  "recall_at_1": 0.6348870989040011,
+  "recall_at_5": 0.8273691623751045,
+  "n_cases": 22719,
+  "warning": false,
+  "abort": false,
+  "ece_pre_temperature": 0.10603720411403145,
+  "temperature": 1.3909919261932373
+}
