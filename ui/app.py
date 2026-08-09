@@ -5,6 +5,7 @@ Provides an interactive interface for patient analysis with tabs for
 next steps, equity dashboard, WWCMM, and model info.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -18,9 +19,8 @@ import streamlit as st
 import httpx
 import json
 import base64
-from pathlib import Path
 
-API_URL = "http://localhost:8000"
+API_URL = os.environ.get("API_URL", "http://localhost:8000").rstrip("/")
 
 _logo_path = Path(__file__).resolve().parent.parent / "logo.png"
 
